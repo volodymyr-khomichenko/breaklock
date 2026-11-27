@@ -1,6 +1,7 @@
 /* global chrome */
 import { catchUp, disable, enable, normalize, setHosts, setMinutes } from "./cycle.js";
 import { pickCue, pickRest } from "./cues.js";
+import { sessionPlan, shouldRedirect, tabPlan } from "./guard.js";
 
 const KEYS = ["enabled", "workMinutes", "breakMinutes", "phase", "endsAt", "stopAfterBreak", "allowHosts", "allowHost"];
 const LOCK_URL = () => chrome.runtime.getURL("lock.html");
@@ -120,13 +121,17 @@ async function commit(prev, next) {
   const stored = { ...next, cue, restCue };
   await chrome.storage.local.set(stored);
   await paint(stored);
-  if (prev.phase !== "break" && stored.phase === "break") {
+  const motion = sessionPlan(prev.phase, stored.phase);
+  if (motion === "inject") {
     notify("Breaklock", `Sites are closed for ${stored.breakMinutes} min.`);
     await reinforce();
-  } else if (prev.phase === "break" && stored.phase === "work") {
-    notify("Back to work", `The next ${stored.workMinutes} min.`);
-  } else if (stored.phase === "off") {
-    chrome.notifications.clear("breaklock-phase");
+  } else if (motion === "release") {
+    await releaseTabs();
+    if (stored.phase === "work") {
+      notify("Back to work", `The next ${stored.workMinutes} min.`);
+    } else {
+      chrome.notifications.clear("breaklock-phase");
+    }
   }
   return stored;
 }
@@ -143,15 +148,25 @@ function isOwn(url) {
   return typeof url === "string" && url.startsWith(chrome.runtime.getURL(""));
 }
 
-function shouldRedirect(url) {
-  if (!url || isOwn(url)) return false;
-  return (
-    url === "about:blank" ||
-    url.startsWith("https://chromewebstore.google.com") ||
-    url.startsWith("https://chrome.google.com/webstore") ||
-    url.startsWith("chrome://newtab") ||
-    url.startsWith("chrome://new-tab-page") ||
-    url.startsWith("chrome-search://")
+async function injectTab(tabId) {
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    files: ["content.js"],
+    injectImmediately: true,
+  });
+}
+
+async function releaseTabs() {
+  const tabs = await chrome.tabs.query({});
+  await Promise.all(
+    tabs.map(async (tab) => {
+      if (tab.id == null) return;
+      try {
+        await chrome.tabs.sendMessage(tab.id, { type: "release" });
+      } catch {
+        /* this tab was never injected */
+      }
+    }),
   );
 }
 
@@ -161,7 +176,9 @@ async function reinforce() {
     tabs.map(async (tab) => {
       if (tab.id == null) return;
       const url = tab.url || tab.pendingUrl || "";
-      if (shouldRedirect(url)) {
+      if (isOwn(url)) return;
+      const action = tabPlan("break", { url, status: "complete" });
+      if (action === "redirect") {
         try {
           await chrome.tabs.update(tab.id, { url: LOCK_URL() });
         } catch {
@@ -169,9 +186,9 @@ async function reinforce() {
         }
         return;
       }
-      if (url.startsWith("http://") || url.startsWith("https://")) {
+      if (action === "inject") {
         try {
-          await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] });
+          await injectTab(tab.id);
         } catch {
           /* chrome web store and restricted pages */
         }
@@ -220,16 +237,27 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === "phase" || alarm.name === "watch" || alarm.name === "badge") enqueue(() => sync());
 });
 
-chrome.tabs.onUpdated.addListener((tabId, info) => {
-  const url = info.url;
-  if (!url || !shouldRedirect(url)) return;
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+  const url = info.url || tab.pendingUrl || tab.url || "";
+  if (isOwn(url)) return;
+  if (info.status !== "loading" && info.status !== "complete" && !shouldRedirect(url)) return;
   enqueue(async () => {
     const state = await sync();
-    if (state.phase !== "break") return;
-    try {
-      await chrome.tabs.update(tabId, { url: LOCK_URL() });
-    } catch {
-      /* ignore */
+    const action = tabPlan(state.phase, { url, status: info.status || "complete" });
+    if (action === "redirect") {
+      try {
+        await chrome.tabs.update(tabId, { url: LOCK_URL() });
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+    if (action === "inject") {
+      try {
+        await injectTab(tabId);
+      } catch {
+        /* restricted page */
+      }
     }
   });
 });

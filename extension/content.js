@@ -1,6 +1,11 @@
 /* global chrome */
-if (!globalThis.__BREAKLOCK__) {
-  globalThis.__BREAKLOCK__ = true;
+/* allowedHere() must match hostAllowed() in cycle.js. */
+(function () {
+  const api = globalThis.__BREAKLOCK__ || {};
+  if (api.installed) {
+    api.sync();
+    return;
+  }
 
   const HOST_ID = "breaklock-lock-host";
   let phase = "off";
@@ -11,6 +16,9 @@ if (!globalThis.__BREAKLOCK__) {
   let exceptEl = null;
   let host = null;
   let timeEl = null;
+  let observer = null;
+  let timers = [];
+  let armed = false;
 
   function format(ms) {
     const total = Math.max(0, Math.ceil(ms / 1000));
@@ -23,8 +31,8 @@ if (!globalThis.__BREAKLOCK__) {
   }
 
   function allowedHere() {
-    const host = location.hostname.toLowerCase().replace(/^www\./, "");
-    return allowHosts.some((allow) => host === allow || host.endsWith(`.${allow}`));
+    const name = location.hostname.toLowerCase().replace(/^www\./, "");
+    return allowHosts.some((allow) => name === allow || name.endsWith(`.${allow}`));
   }
 
   function blockKeys(event) {
@@ -45,6 +53,7 @@ if (!globalThis.__BREAKLOCK__) {
   }
 
   function ensure() {
+    if (phase !== "break" || allowedHere()) return;
     if (!host || !host.isConnected) {
       host = document.createElement("div");
       host.id = HOST_ID;
@@ -149,7 +158,57 @@ if (!globalThis.__BREAKLOCK__) {
     else remove();
   }
 
-  function pull() {
+  function onFullscreen() {
+    if (phase === "break" && !allowedHere()) ensure();
+  }
+
+  function onShow() {
+    sync();
+  }
+
+  function watch() {
+    if (!document.documentElement || !observer) return;
+    observer.observe(document.documentElement, { childList: true });
+  }
+
+  function arm() {
+    if (armed) return;
+    armed = true;
+    window.addEventListener("keydown", blockKeys, true);
+    window.addEventListener("keyup", blockKeys, true);
+    window.addEventListener("pageshow", onShow);
+    document.addEventListener("fullscreenchange", onFullscreen);
+    document.addEventListener("visibilitychange", onShow);
+    observer = new MutationObserver(() => {
+      if (phase === "break" && !allowedHere()) place();
+    });
+    if (document.documentElement) watch();
+    else document.addEventListener("DOMContentLoaded", watch, { once: true });
+    timers.push(setInterval(paint, 250));
+    timers.push(
+      setInterval(() => {
+        if (phase === "break") chrome.runtime.sendMessage({ type: "get" }).catch(() => undefined);
+      }, 5000),
+    );
+  }
+
+  function release() {
+    remove();
+    observer?.disconnect();
+    observer = null;
+    for (const id of timers) clearInterval(id);
+    timers = [];
+    if (armed) {
+      window.removeEventListener("keydown", blockKeys, true);
+      window.removeEventListener("keyup", blockKeys, true);
+      window.removeEventListener("pageshow", onShow);
+      document.removeEventListener("fullscreenchange", onFullscreen);
+      document.removeEventListener("visibilitychange", onShow);
+      armed = false;
+    }
+  }
+
+  function sync() {
     chrome.storage.local.get(["phase", "endsAt", "allowHosts", "allowHost", "restCue"], (data) => {
       phase = data.phase === "work" || data.phase === "break" ? data.phase : "off";
       endsAt = typeof data.endsAt === "number" ? data.endsAt : null;
@@ -159,40 +218,28 @@ if (!globalThis.__BREAKLOCK__) {
           ? [data.allowHost]
           : [];
       restCue = typeof data.restCue === "string" ? data.restCue : "";
+      if (phase !== "break") {
+        release();
+        return;
+      }
+      arm();
       fillCopy();
       paint();
     });
   }
 
-  window.addEventListener("keydown", blockKeys, true);
-  window.addEventListener("keyup", blockKeys, true);
-  window.addEventListener("pageshow", pull);
-  document.addEventListener("fullscreenchange", () => {
-    if (phase === "break") ensure();
+  chrome.runtime.onMessage.addListener((message) => {
+    if (message && message.type === "release") release();
   });
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") pull();
-  });
-
-  const observer = new MutationObserver(() => {
-    if (phase === "break") place();
-  });
-
-  function watch() {
-    if (!document.documentElement) return;
-    observer.observe(document.documentElement, { childList: true });
-  }
-
-  if (document.documentElement) watch();
-  else document.addEventListener("DOMContentLoaded", watch);
 
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && (changes.phase || changes.endsAt || changes.allowHosts || changes.allowHost || changes.restCue)) pull();
+    if (area === "local" && (changes.phase || changes.endsAt || changes.allowHosts || changes.allowHost || changes.restCue)) {
+      sync();
+    }
   });
 
-  pull();
-  setInterval(paint, 250);
-  setInterval(() => {
-    if (phase === "break") chrome.runtime.sendMessage({ type: "get" }).catch(() => undefined);
-  }, 5000);
-}
+  api.installed = true;
+  api.sync = sync;
+  globalThis.__BREAKLOCK__ = api;
+  sync();
+})();

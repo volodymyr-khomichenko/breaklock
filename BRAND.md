@@ -56,6 +56,6 @@ The extension copies of the four PNG icons live in `extension/icons/` and must s
 ## SEO
 
 - Store name: Breaklock – Deep Work & Focus Timer
-- Title: Breaklock – Free Focus & Pomodoro Timer for Chrome
-- Description: Breaklock is a free focus and Pomodoro timer for deep work, with mandatory breaks and automatic website blocking during rest periods.
-- Keywords, used naturally: Focus Timer, Deep Work Timer, Pomodoro Timer, Productivity Timer, Work and Break Timer, Website Blocker, Chrome Focus Timer.
+- Title: Breaklock – Free Focus Timer for Chrome
+- Description: Breaklock is a free focus timer for deep work, with mandatory breaks and automatic website blocking during rest periods.
+- Keywords, used naturally: Focus Timer, Deep Work Timer, Productivity Timer, Work and Break Timer, Website Blocker, Chrome Focus Timer.

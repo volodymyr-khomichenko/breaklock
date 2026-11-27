@@ -19,6 +19,8 @@ import {
 export const Route = createFileRoute("/")({ component: Home });
 
 const STORAGE_KEY = "breaklock";
+const CHROME_STORE_LISTED = false;
+const EXTENSION_VERSION = "1.3.1";
 
 function save(state: PhaseState, cue: string, restCue = "") {
   try {
@@ -225,8 +227,13 @@ function Home() {
         download="breaklock.zip"
         className="mt-6 flex h-12 items-center justify-center rounded bg-pine text-base font-bold text-paper"
       >
-        Add to Chrome
+        {CHROME_STORE_LISTED ? "Add to Chrome" : "Download the extension"}
       </a>
+      {CHROME_STORE_LISTED ? null : (
+        <p className="mt-2 text-center text-xs text-muted">
+          Version {EXTENSION_VERSION}. Not in the Chrome Web Store yet.
+        </p>
+      )}
 
       <section className="mt-8 rounded-xl border border-line bg-paper p-5">
       <p className="text-center text-xs font-bold tracking-[0.14em] text-pine uppercase">
@@ -426,6 +433,14 @@ function Home() {
           extensions page. In a private window, allow the extension separately.
         </p>
       </section>
+      <footer className="mt-10 text-sm text-muted">
+        <a
+          href="https://khomichenko.com/privacy-policy/"
+          className="underline decoration-line underline-offset-4"
+        >
+          Privacy policy
+        </a>
+      </footer>
     </main>
   );
 }
