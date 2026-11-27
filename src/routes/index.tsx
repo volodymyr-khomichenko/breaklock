@@ -10,6 +10,7 @@ import {
   MAX_HOSTS,
   normalize,
   pickCue,
+  pickRest,
   setHosts,
   setMinutes,
   type PhaseState,
@@ -19,9 +20,9 @@ export const Route = createFileRoute("/")({ component: Home });
 
 const STORAGE_KEY = "breaklock";
 
-function save(state: PhaseState, cue: string) {
+function save(state: PhaseState, cue: string, restCue = "") {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, cue }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, cue, restCue }));
   } catch {
     /* private mode */
   }
@@ -37,33 +38,41 @@ function Home() {
   const [asking, setAsking] = useState(false);
   const [copied, setCopied] = useState(false);
   const [cue, setCue] = useState("");
+  const [restLine, setRestLine] = useState("");
+  const [workLine] = useState(() => pickCue(""));
   const cueRef = useRef("");
+  const restRef = useRef("");
 
   function remember(state: PhaseState, nextCue: string) {
     cueRef.current = nextCue;
     setCue(nextCue);
-    save(state, nextCue);
+    save(state, nextCue, restRef.current);
   }
 
   useEffect(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw) as PhaseState & { cue?: unknown };
+        const parsed = JSON.parse(raw) as PhaseState & { cue?: unknown; restCue?: unknown };
         const normalized = normalize(parsed);
         const next = catchUp(normalized, Date.now());
         const storedCue = typeof parsed.cue === "string" ? parsed.cue : "";
+        const storedRest = typeof parsed.restCue === "string" ? parsed.restCue : "";
         const nextCue = next.phase === "work" ? storedCue || pickCue("") : "";
+        const nextRest = next.phase === "break" ? storedRest || pickRest("") : "";
         cueRef.current = nextCue;
+        restRef.current = nextRest;
         setCue(nextCue);
+        setRestLine(nextRest);
         setState(next);
         if (
           next.phase !== normalized.phase ||
           next.endsAt !== normalized.endsAt ||
           next.enabled !== normalized.enabled ||
-          nextCue !== storedCue
+          nextCue !== storedCue ||
+          nextRest !== storedRest
         ) {
-          save(next, nextCue);
+          save(next, nextCue, nextRest);
         }
       }
     } catch {
@@ -82,9 +91,17 @@ function Home() {
               : next.phase === "work"
                 ? cueRef.current
                 : "";
+          const nextRest =
+            prev.phase !== "break" && next.phase === "break"
+              ? pickRest(restRef.current)
+              : next.phase === "break"
+                ? restRef.current || pickRest("")
+                : "";
           cueRef.current = nextCue;
+          restRef.current = nextRest;
           setCue(nextCue);
-          save(next, nextCue);
+          setRestLine(nextRest);
+          save(next, nextCue, nextRest);
           return next;
         }
         return prev;
@@ -105,7 +122,7 @@ function Home() {
     setState((prev) => {
       const current = kind === "work" ? prev.workMinutes : prev.breakMinutes;
       const next = setMinutes(catchUp(prev, Date.now()), kind, current + delta);
-      save(next, cueRef.current);
+      save(next, cueRef.current, restRef.current);
       return next;
     });
     if (state.phase === "work") setDirty(true);
@@ -117,7 +134,7 @@ function Home() {
     if (raw.trim() === "") return;
     setState((prev) => {
       const next = setMinutes(catchUp(prev, Date.now()), kind, raw);
-      save(next, cueRef.current);
+      save(next, cueRef.current, restRef.current);
       return next;
     });
     if (state.phase === "work") setDirty(true);
@@ -145,7 +162,10 @@ function Home() {
       const base = catchUp(prev, t);
       if (base.phase !== "work") return base;
       const next = disable(base, t, takeBreak);
-      remember(next, "");
+      const nextRest = next.phase === "break" ? pickRest(restRef.current) : "";
+      restRef.current = nextRest;
+      setRestLine(nextRest);
+      remember(next, next.phase === "work" ? cueRef.current : "");
       return next;
     });
   }
@@ -177,7 +197,11 @@ function Home() {
         <p className="font-time mt-6 text-7xl leading-none font-bold tabular-nums sm:text-8xl" aria-live="polite">
           {time}
         </p>
-        <p className="mt-6 max-w-md text-lg leading-relaxed">{breakLine}</p>
+        <p className="mt-6 max-w-md text-lg leading-relaxed">Protect your focus. Break with discipline.</p>
+        {restLine ? <p className="mt-4 max-w-lg text-base leading-relaxed">{restLine}</p> : null}
+        {state.allowHosts.length ? (
+          <p className="mt-3 max-w-md text-sm leading-relaxed">Except {state.allowHosts.join(", ")}.</p>
+        ) : null}
       </main>
     );
   }
@@ -211,9 +235,7 @@ function Home() {
       <p className="font-time mt-3 text-center text-6xl leading-none font-bold tabular-nums" aria-live="polite">
         {time}
       </p>
-      {state.phase === "work" && cue ? (
-        <p className="mt-3 text-center text-sm leading-snug text-muted">{cue}</p>
-      ) : null}
+      <p className="mt-3 text-center text-sm leading-snug text-muted">{workLine}</p>
       {asking && state.phase === "work" ? (
         <div className="mt-6 flex flex-col gap-2">
           <p className="text-base">Start a break?</p>
@@ -302,7 +324,7 @@ function Home() {
                   setAllowDrafts(null);
                   setState((prev) => {
                     const saved = setHosts(catchUp(prev, Date.now()), current);
-                    save(saved, cueRef.current);
+                    save(saved, cueRef.current, restRef.current);
                     return saved;
                   });
                 }}
@@ -323,7 +345,7 @@ function Home() {
                     setAllowDrafts(null);
                     setState((prev) => {
                       const saved = setHosts(catchUp(prev, Date.now()), current);
-                      save(saved, cueRef.current);
+                      save(saved, cueRef.current, restRef.current);
                       return saved;
                     });
                   }}

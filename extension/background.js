@@ -1,6 +1,6 @@
 /* global chrome */
 import { catchUp, disable, enable, normalize, setHosts, setMinutes } from "./cycle.js";
-import { pickCue } from "./cues.js";
+import { pickCue, pickRest } from "./cues.js";
 
 const KEYS = ["enabled", "workMinutes", "breakMinutes", "phase", "endsAt", "stopAfterBreak", "allowHosts", "allowHost"];
 const LOCK_URL = () => chrome.runtime.getURL("lock.html");
@@ -17,9 +17,13 @@ function enqueue(task) {
 }
 
 async function read() {
-  const raw = await chrome.storage.local.get([...KEYS, "cue"]);
+  const raw = await chrome.storage.local.get([...KEYS, "cue", "restCue"]);
   const state = normalize(raw);
-  return { ...state, cue: typeof raw.cue === "string" ? raw.cue : "" };
+  return {
+    ...state,
+    cue: typeof raw.cue === "string" ? raw.cue : "",
+    restCue: typeof raw.restCue === "string" ? raw.restCue : "",
+  };
 }
 
 function same(a, b) {
@@ -107,7 +111,13 @@ async function commit(prev, next) {
       : next.phase === "work"
         ? prev.cue || ""
         : "";
-  const stored = { ...next, cue };
+  const restCue =
+    prev.phase !== "break" && next.phase === "break"
+      ? pickRest(prev.restCue)
+      : next.phase === "break"
+        ? prev.restCue || pickRest("")
+        : "";
+  const stored = { ...next, cue, restCue };
   await chrome.storage.local.set(stored);
   await paint(stored);
   if (prev.phase !== "break" && stored.phase === "break") {

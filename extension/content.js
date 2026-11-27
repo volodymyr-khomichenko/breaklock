@@ -6,6 +6,9 @@ if (!globalThis.__BREAKLOCK__) {
   let phase = "off";
   let endsAt = null;
   let allowHosts = [];
+  let restCue = "";
+  let quoteEl = null;
+  let exceptEl = null;
   let host = null;
   let timeEl = null;
 
@@ -28,6 +31,11 @@ if (!globalThis.__BREAKLOCK__) {
     if (phase !== "break" || allowedHere()) return;
     event.preventDefault();
     event.stopPropagation();
+  }
+
+  function fillCopy() {
+    if (quoteEl) quoteEl.textContent = restCue;
+    if (exceptEl) exceptEl.textContent = allowHosts.length ? `Except ${allowHosts.join(", ")}.` : "";
   }
 
   function place() {
@@ -85,9 +93,21 @@ if (!globalThis.__BREAKLOCK__) {
             font-variant-numeric: tabular-nums;
           }
           .note {
-            max-width: 520px;
-            margin: 24px 0 0;
+            max-width: 640px;
+            margin: 28px 0 0;
             font-size: 18px;
+            line-height: 1.45;
+          }
+          .quote {
+            max-width: 640px;
+            margin: 20px 0 0;
+            font-size: 16px;
+            line-height: 1.45;
+          }
+          .except {
+            max-width: 520px;
+            margin: 16px 0 0;
+            font-size: 14px;
             line-height: 1.45;
           }
         </style>
@@ -95,15 +115,14 @@ if (!globalThis.__BREAKLOCK__) {
           <p class="kicker">Break</p>
           <p class="time" id="time">00:00</p>
           <p class="note" id="note">Protect your focus. Break with discipline.</p>
+          <p class="quote" id="quote"></p>
+          <p class="except" id="except"></p>
         </div>
       `;
       timeEl = shadow.getElementById("time");
-    const noteEl = shadow.getElementById("note");
-    if (noteEl) {
-      noteEl.textContent = allowHosts.length
-        ? `Protect your focus. Break with discipline. Except ${allowHosts.join(", ")}.`
-        : "Protect your focus. Break with discipline.";
-    }
+      quoteEl = shadow.getElementById("quote");
+      exceptEl = shadow.getElementById("except");
+      fillCopy();
       host.addEventListener("contextmenu", (event) => event.preventDefault());
       host.addEventListener("wheel", (event) => event.preventDefault(), { passive: false });
       host.addEventListener("touchmove", (event) => event.preventDefault(), { passive: false });
@@ -120,6 +139,8 @@ if (!globalThis.__BREAKLOCK__) {
     host?.remove();
     host = null;
     timeEl = null;
+    quoteEl = null;
+    exceptEl = null;
     document.documentElement.style.removeProperty("overflow");
   }
 
@@ -129,7 +150,7 @@ if (!globalThis.__BREAKLOCK__) {
   }
 
   function pull() {
-    chrome.storage.local.get(["phase", "endsAt", "allowHosts", "allowHost"], (data) => {
+    chrome.storage.local.get(["phase", "endsAt", "allowHosts", "allowHost", "restCue"], (data) => {
       phase = data.phase === "work" || data.phase === "break" ? data.phase : "off";
       endsAt = typeof data.endsAt === "number" ? data.endsAt : null;
       allowHosts = Array.isArray(data.allowHosts)
@@ -137,6 +158,8 @@ if (!globalThis.__BREAKLOCK__) {
         : typeof data.allowHost === "string" && data.allowHost
           ? [data.allowHost]
           : [];
+      restCue = typeof data.restCue === "string" ? data.restCue : "";
+      fillCopy();
       paint();
     });
   }
@@ -164,7 +187,7 @@ if (!globalThis.__BREAKLOCK__) {
   else document.addEventListener("DOMContentLoaded", watch);
 
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && (changes.phase || changes.endsAt || changes.allowHosts || changes.allowHost)) pull();
+    if (area === "local" && (changes.phase || changes.endsAt || changes.allowHosts || changes.allowHost || changes.restCue)) pull();
   });
 
   pull();
