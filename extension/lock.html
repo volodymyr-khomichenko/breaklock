@@ -4,22 +4,15 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Breaklock</title>
-    <link rel="stylesheet" href="popup.css" />
-    <style>
-      body { width: auto; min-height: 100vh; background: #2449d8; color: #ffffff; }
-      main { min-height: 100vh; align-items: center; justify-content: center; text-align: center; }
-      .phase { color: #ffffff; font-size: 28px; font-weight: 600; letter-spacing: 0; text-transform: none; }
-      .time { font-size: clamp(72px, 18vw, 120px); }
-      .hint { max-width: 640px; font-size: 18px; }
-      .quote { max-width: 640px; margin: 20px 0 0; font-size: 16px; line-height: 1.45; color: #ffffff; }
-    </style>
+    <link rel="stylesheet" href="lock.css" />
   </head>
   <body>
     <main>
       <p id="phase" class="phase">Break</p>
       <p id="time" class="time" aria-live="polite">00:00</p>
-      <p id="note" class="hint">Protect your focus. Break with discipline.</p>
+      <p id="note" class="note">Protect your focus. Break with discipline.</p>
       <p id="quote" class="quote"></p>
+      <p id="except" class="except" hidden></p>
     </main>
     <script type="module" src="lock.js"></script>
   </body>

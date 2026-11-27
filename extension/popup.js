@@ -1,6 +1,7 @@
 /* global chrome */
 import { formatRemaining } from "./cycle.js";
 import { pickCue, pickRest } from "./cues.js";
+import { addHostRow, commitHostEnter, removeHostRow, rowHasRemove, rowsForSaved } from "./hosts.js";
 
 const phaseEl = document.querySelector("#phase");
 const timeEl = document.querySelector("#time");
@@ -21,15 +22,17 @@ let dirty = false;
 let asking = false;
 const opened = { work: pickCue(""), rest: pickRest("") };
 
+let renderingHosts = false;
+
 function hostList() {
   return [...hostsEl.querySelectorAll("input")].map((input) => input.value);
 }
 
 function renderHosts(values) {
   const locked = state?.phase === "break";
-  const rows = values.length ? values : [""];
+  renderingHosts = true;
   hostsEl.replaceChildren();
-  rows.forEach((value, index) => {
+  values.forEach((value, index) => {
     const row = document.createElement("div");
     row.className = "host";
     const input = document.createElement("input");
@@ -40,24 +43,37 @@ function renderHosts(values) {
     input.value = value;
     input.disabled = locked;
     input.setAttribute("aria-label", `Allowed site ${index + 1}`);
-    input.addEventListener("blur", () => pushSettings());
+    input.addEventListener("blur", () => {
+      if (renderingHosts) return;
+      pushSettings();
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      const result = commitHostEnter(hostList(), index);
+      renderHosts(result.drafts);
+      hostsEl.querySelectorAll("input")[result.focus]?.focus();
+      pushSettings();
+    });
     row.append(input);
-    if (rows.length > 1) {
+    if (rowHasRemove(value)) {
       const remove = document.createElement("button");
       remove.type = "button";
-      remove.textContent = "−";
+      remove.textContent = "×";
       remove.setAttribute("aria-label", "Remove site");
       remove.disabled = locked;
       remove.addEventListener("click", () => {
-        row.remove();
-        if (!hostsEl.querySelector("input")) renderHosts([""]);
+        const result = removeHostRow(hostList(), index);
+        renderHosts(result.drafts);
         pushSettings();
       });
       row.append(remove);
     }
     hostsEl.append(row);
   });
-  addHostEl.disabled = locked || rows.length >= 5;
+  const hasEmpty = values.some((value) => value.trim() === "");
+  addHostEl.disabled = locked || (!hasEmpty && values.length >= 5);
+  renderingHosts = false;
 }
 
 function hint() {
@@ -95,7 +111,7 @@ function paint() {
   if (document.activeElement !== workEl) workEl.value = String(state.workMinutes);
   if (document.activeElement !== breakEl) breakEl.value = String(state.breakMinutes);
   if (!hostsEl.contains(document.activeElement)) {
-    renderHosts(state.allowHosts?.length ? state.allowHosts : [""]);
+    renderHosts(rowsForSaved(state.allowHosts));
   } else {
     addHostEl.disabled = locked || hostList().length >= 5;
     for (const input of hostsEl.querySelectorAll("input, button")) input.disabled = locked;
@@ -172,10 +188,9 @@ bindDraft(workEl);
 bindDraft(breakEl);
 
 addHostEl.addEventListener("click", () => {
-  const values = hostList();
-  if (values.length >= 5) return;
-  renderHosts([...values, ""]);
-  hostsEl.querySelector(".host:last-child input")?.focus();
+  const result = addHostRow(hostList());
+  if (result.added) renderHosts(result.drafts);
+  hostsEl.querySelectorAll("input")[result.focus]?.focus();
 });
 
 function step(input, delta) {
