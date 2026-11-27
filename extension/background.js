@@ -1,7 +1,7 @@
 /* global chrome */
 import { catchUp, disable, enable, normalize, setHosts, setMinutes } from "./cycle.js";
 import { pickCue, pickRest } from "./cues.js";
-import { sessionPlan, shouldRedirect, tabPlan } from "./guard.js";
+import { resumePlan, resumeTab, sessionPlan, shouldRedirect, tabPlan } from "./guard.js";
 
 const KEYS = ["enabled", "workMinutes", "breakMinutes", "phase", "endsAt", "stopAfterBreak", "allowHosts", "allowHost"];
 const LOCK_URL = () => chrome.runtime.getURL("lock.html");
@@ -144,6 +144,16 @@ async function sync() {
   return next;
 }
 
+async function resume() {
+  const prev = await read();
+  const plan = resumePlan(prev, Date.now());
+  if (plan === "transition") return sync();
+  if (plan !== "reinforce") return sync();
+  await paint(prev);
+  await reinforce(prev.allowHosts, true);
+  return prev;
+}
+
 function isOwn(url) {
   return typeof url === "string" && url.startsWith(chrome.runtime.getURL(""));
 }
@@ -170,14 +180,16 @@ async function releaseTabs() {
   );
 }
 
-async function reinforce() {
+async function reinforce(allowHosts = [], skipAllowed = false) {
   const tabs = await chrome.tabs.query({});
   await Promise.all(
     tabs.map(async (tab) => {
       if (tab.id == null) return;
       const url = tab.url || tab.pendingUrl || "";
       if (isOwn(url)) return;
-      const action = tabPlan("break", { url, status: "complete" });
+      const action = skipAllowed
+        ? resumeTab(url, allowHosts)
+        : tabPlan("break", { url, status: "complete" });
       if (action === "redirect") {
         try {
           await chrome.tabs.update(tab.id, { url: LOCK_URL() });
@@ -262,6 +274,6 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   });
 });
 
-chrome.runtime.onInstalled.addListener(() => enqueue(() => sync()));
-chrome.runtime.onStartup.addListener(() => enqueue(() => sync()));
-enqueue(() => sync());
+chrome.runtime.onInstalled.addListener(() => enqueue(() => resume()));
+chrome.runtime.onStartup.addListener(() => enqueue(() => resume()));
+enqueue(() => resume());

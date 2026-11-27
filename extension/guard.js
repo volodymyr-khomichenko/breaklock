@@ -1,4 +1,4 @@
-import { hostAllowed } from "./cycle.js";
+import { catchUp, hostAllowed } from "./cycle.js";
 
 /** True only when the lock may be drawn. Allowed hosts stay untouched. */
 export function shouldEnsure(phase, pageHost, allowHosts) {
@@ -38,4 +38,34 @@ export function sessionPlan(prevPhase, nextPhase) {
   if (prevPhase !== "break" && nextPhase === "break") return "inject";
   if (prevPhase === "break" && nextPhase !== "break") return "release";
   return "none";
+}
+
+/**
+ * Service-worker start while a break may already be stored.
+ * "reinforce" re-locks open tabs. "transition" means the break already ended.
+ * @returns {"reinforce" | "transition" | "none"}
+ */
+export function resumePlan(state, now) {
+  if (!state || state.phase !== "break") return "none";
+  const next = catchUp(state, now);
+  return next.phase === "break" ? "reinforce" : "transition";
+}
+
+/**
+ * Restart lock for one open tab. Allowed hosts are left alone.
+ * @returns {"redirect" | "inject" | "none"}
+ */
+export function resumeTab(url, allowHosts) {
+  if (shouldRedirect(url)) return "redirect";
+  if (typeof url !== "string" || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+    return "none";
+  }
+  let host = "";
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return "none";
+  }
+  if (hostAllowed(host, allowHosts)) return "none";
+  return "inject";
 }

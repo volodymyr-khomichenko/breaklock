@@ -20,7 +20,7 @@ export const Route = createFileRoute("/")({ component: Home });
 
 const STORAGE_KEY = "breaklock";
 const CHROME_STORE_LISTED = false;
-const EXTENSION_VERSION = "1.3.1";
+const EXTENSION_VERSION = "1.3.2";
 
 function save(state: PhaseState, cue: string, restCue = "") {
   try {

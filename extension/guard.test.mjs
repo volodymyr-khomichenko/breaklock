@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { sessionPlan, shouldEnsure, shouldRedirect, tabPlan } from "./guard.js";
+import { resumePlan, resumeTab, sessionPlan, shouldEnsure, shouldRedirect, tabPlan } from "./guard.js";
 
 test("fullscreen ensure is skipped on an allowed host", () => {
   assert.equal(shouldEnsure("break", "www.youtube.com", ["youtube.com"]), false);
@@ -54,4 +54,33 @@ test("the break end releases injected tabs", () => {
   assert.match(src, /function release\(\)/);
   assert.match(src, /observer\?\.disconnect\(\)/);
   assert.match(src, /type === "release"/);
+});
+
+test("a break already running at startup re-locks open tabs and skips allowed hosts", () => {
+  const now = 1_700_000_000_000;
+  const running = {
+    enabled: true,
+    phase: "break",
+    endsAt: now + 60_000,
+    workMinutes: 30,
+    breakMinutes: 15,
+    stopAfterBreak: false,
+    allowHosts: ["youtube.com", "open.spotify.com"],
+  };
+  assert.equal(resumePlan(running, now), "reinforce");
+  assert.equal(resumePlan({ ...running, phase: "work" }, now), "none");
+  assert.equal(resumePlan({ ...running, endsAt: now - 1 }, now), "transition");
+  assert.equal(resumePlan({ ...running, endsAt: now - 1, stopAfterBreak: true }, now), "transition");
+
+  assert.equal(resumeTab("https://example.com/story", running.allowHosts), "inject");
+  assert.equal(resumeTab("https://www.youtube.com/watch?v=1", running.allowHosts), "none");
+  assert.equal(resumeTab("https://open.spotify.com/track/1", running.allowHosts), "none");
+  assert.equal(resumeTab("https://music.youtube.com/", ["youtube.com"]), "none");
+  assert.equal(resumeTab("chrome://newtab", running.allowHosts), "redirect");
+  assert.equal(resumeTab("https://chromewebstore.google.com/detail/x", running.allowHosts), "redirect");
+
+  const worker = readFileSync(new URL("./background.js", import.meta.url), "utf8");
+  assert.match(worker, /onInstalled\.addListener\(\(\) => enqueue\(\(\) => resume\(\)\)\)/);
+  assert.match(worker, /onStartup\.addListener\(\(\) => enqueue\(\(\) => resume\(\)\)\)/);
+  assert.match(worker, /enqueue\(\(\) => resume\(\)\)/);
 });
