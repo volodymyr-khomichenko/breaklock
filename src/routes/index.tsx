@@ -1,0 +1,474 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { Minus, Plus } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  catchUp,
+  disable,
+  enable,
+  formatRemaining,
+  hostAllowed,
+  MAX_HOSTS,
+  normalize,
+  pickCue,
+  setHosts,
+  setMinutes,
+  type PhaseState,
+} from "@/lib/breaklock";
+
+export const Route = createFileRoute("/")({ component: Home });
+
+const STORAGE_KEY = "breaklock";
+
+function save(state: PhaseState, cue: string) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, cue }));
+  } catch {
+    /* private mode */
+  }
+}
+
+function Home() {
+  const [state, setState] = useState<PhaseState>(() => normalize(undefined));
+  const [now, setNow] = useState(0);
+  const [dirty, setDirty] = useState(false);
+  const [workDraft, setWorkDraft] = useState<string | null>(null);
+  const [breakDraft, setBreakDraft] = useState<string | null>(null);
+  const [allowDrafts, setAllowDrafts] = useState<string[] | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [cue, setCue] = useState("");
+  const cueRef = useRef("");
+
+  function remember(state: PhaseState, nextCue: string) {
+    cueRef.current = nextCue;
+    setCue(nextCue);
+    save(state, nextCue);
+  }
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as PhaseState & { cue?: unknown };
+        const normalized = normalize(parsed);
+        const next = catchUp(normalized, Date.now());
+        const storedCue = typeof parsed.cue === "string" ? parsed.cue : "";
+        const nextCue = next.phase === "work" ? storedCue || pickCue("") : "";
+        cueRef.current = nextCue;
+        setCue(nextCue);
+        setState(next);
+        if (
+          next.phase !== normalized.phase ||
+          next.endsAt !== normalized.endsAt ||
+          next.enabled !== normalized.enabled ||
+          nextCue !== storedCue
+        ) {
+          save(next, nextCue);
+        }
+      }
+    } catch {
+      /* keep defaults */
+    }
+    setNow(Date.now());
+    const id = window.setInterval(() => {
+      const t = Date.now();
+      setNow(t);
+      setState((prev) => {
+        const next = catchUp(prev, t);
+        if (next.phase !== prev.phase || next.endsAt !== prev.endsAt) {
+          const nextCue =
+            prev.phase !== "work" && next.phase === "work"
+              ? pickCue(cueRef.current)
+              : next.phase === "work"
+                ? cueRef.current
+                : "";
+          cueRef.current = nextCue;
+          setCue(nextCue);
+          save(next, nextCue);
+          return next;
+        }
+        return prev;
+      });
+    }, 250);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    setDirty(false);
+    setAsking(false);
+  }, [state.phase]);
+
+  function step(kind: "work" | "break", delta: number) {
+    if (state.phase === "break") return;
+    if (kind === "work") setWorkDraft(null);
+    else setBreakDraft(null);
+    setState((prev) => {
+      const current = kind === "work" ? prev.workMinutes : prev.breakMinutes;
+      const next = setMinutes(catchUp(prev, Date.now()), kind, current + delta);
+      save(next, cueRef.current);
+      return next;
+    });
+    if (state.phase === "work") setDirty(true);
+  }
+
+  function commitDraft(kind: "work" | "break", raw: string) {
+    if (kind === "work") setWorkDraft(null);
+    else setBreakDraft(null);
+    if (raw.trim() === "") return;
+    setState((prev) => {
+      const next = setMinutes(catchUp(prev, Date.now()), kind, raw);
+      save(next, cueRef.current);
+      return next;
+    });
+    if (state.phase === "work") setDirty(true);
+  }
+
+  function toggle() {
+    if (state.phase === "work") {
+      setAsking(true);
+      return;
+    }
+    setState((prev) => {
+      const t = Date.now();
+      const base = catchUp(prev, t);
+      if (base.phase !== "off") return base;
+      const next = enable(base, t);
+      remember(next, pickCue(cueRef.current));
+      return next;
+    });
+  }
+
+  function stop(takeBreak: boolean) {
+    setAsking(false);
+    setState((prev) => {
+      const t = Date.now();
+      const base = catchUp(prev, t);
+      if (base.phase !== "work") return base;
+      const next = disable(base, t, takeBreak);
+      remember(next, "");
+      return next;
+    });
+  }
+
+  const locked = state.phase === "break";
+  const displayMs =
+    state.phase === "off" || state.endsAt == null || now === 0
+      ? state.workMinutes * 60000
+      : state.endsAt - now;
+  const time = formatRemaining(displayMs);
+  const pageHost = typeof window === "undefined" ? "" : window.location.hostname;
+  const hosts = allowDrafts ?? (state.allowHosts.length ? state.allowHosts : [""]);
+  const allowed = locked && hostAllowed(pageHost, state.allowHosts);
+  const breakLine = state.allowHosts.length
+    ? `Protect your focus. Break with discipline. Except ${state.allowHosts.join(", ")}.`
+    : "Protect your focus. Break with discipline.";
+  const hint = locked
+    ? breakLine
+    : state.phase === "work"
+      ? dirty
+        ? "The new time starts with the next block."
+        : "Stop asks whether to take the break."
+      : `${state.workMinutes} min of work, then ${state.breakMinutes} min with tabs closed.`;
+
+  if (locked && !allowed) {
+    return (
+      <main className="flex min-h-dvh flex-col items-center justify-center bg-pine px-6 text-center text-paper">
+        <p className="text-3xl font-semibold">Break</p>
+        <p className="font-time mt-6 text-7xl leading-none font-bold tabular-nums sm:text-8xl" aria-live="polite">
+          {time}
+        </p>
+        <p className="mt-6 max-w-md text-lg leading-relaxed">{breakLine}</p>
+      </main>
+    );
+  }
+
+  return (
+    <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col px-5 py-10">
+      <header className="flex items-center gap-3">
+        <img src="/brand/logo-mark.svg" alt="" width={36} height={36} className="size-9" />
+        <div>
+          <p className="text-base font-bold leading-tight">Breaklock</p>
+          <p className="text-xs text-muted">Deep Work & Focus Timer</p>
+        </div>
+      </header>
+      <h1 className="mt-8 text-4xl font-semibold leading-tight tracking-tight">Deep Work. Real Breaks.</h1>
+      <p className="mt-3 text-base text-ink">Protect your focus. Break with discipline.</p>
+      <p className="mt-3 text-sm leading-relaxed text-muted">
+        A professional focus timer for deep work, with mandatory breaks and website blocking during rest.
+      </p>
+      <a
+        href="breaklock.zip"
+        download="breaklock.zip"
+        className="mt-6 flex h-12 items-center justify-center rounded bg-pine text-base font-bold text-paper"
+      >
+        Add to Chrome
+      </a>
+
+      <section className="mt-8 rounded-xl border border-line bg-paper p-5">
+      <p className="text-center text-xs font-bold tracking-[0.14em] text-pine uppercase">
+        {locked ? "Break" : state.phase === "work" ? "Work session" : "Ready"}
+      </p>
+      <p className="font-time mt-3 text-center text-6xl leading-none font-bold tabular-nums" aria-live="polite">
+        {time}
+      </p>
+      {state.phase === "work" && cue ? (
+        <p className="mt-3 text-center text-sm leading-snug text-muted">{cue}</p>
+      ) : null}
+      {asking && state.phase === "work" ? (
+        <div className="mt-6 flex flex-col gap-2">
+          <p className="text-base">Start a break?</p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => stop(true)}
+              className="flex h-12 flex-1 items-center justify-center rounded bg-pine text-base font-bold text-paper"
+            >
+              Start break
+            </button>
+            <button
+              type="button"
+              onClick={() => stop(false)}
+              className="flex h-12 flex-1 items-center justify-center rounded border border-line bg-paper text-base font-bold"
+            >
+              Just stop
+            </button>
+          </div>
+        </div>
+      ) : (
+      <button
+        type="button"
+        onClick={toggle}
+        disabled={locked}
+        className={
+          state.phase === "work"
+            ? "mt-5 flex h-11 w-full items-center justify-center rounded border border-line bg-paper text-base font-bold disabled:opacity-50"
+            : "mt-5 flex h-11 w-full items-center justify-center rounded bg-pine text-base font-bold text-paper disabled:opacity-50"
+        }
+      >
+        {state.phase === "off" ? "Start session" : locked ? "Locked" : "Stop"}
+      </button>
+      )}
+
+      <div className="mt-5 flex flex-col gap-1">
+        <MinuteRow
+          label="Work"
+          value={workDraft ?? String(state.workMinutes)}
+          min={1}
+          max={180}
+          decLabel="Decrease work time"
+          incLabel="Increase work time"
+          onDraft={setWorkDraft}
+          onCommit={(raw) => commitDraft("work", raw)}
+          onStep={(delta) => step("work", delta)}
+          disabled={locked}
+        />
+        <MinuteRow
+          label="Break"
+          value={breakDraft ?? String(state.breakMinutes)}
+          min={1}
+          max={120}
+          decLabel="Decrease break time"
+          incLabel="Increase break time"
+          onDraft={setBreakDraft}
+          onCommit={(raw) => commitDraft("break", raw)}
+          onStep={(delta) => step("break", delta)}
+          disabled={locked}
+        />
+        <div data-hosts className="mt-3 flex flex-col gap-2 border-t border-line pt-3">
+          <span id="allow-label" className="text-xs text-muted">
+            Allowed websites
+          </span>
+          {hosts.map((value, index) => (
+            <div key={index} className="flex gap-2">
+              <input
+                aria-labelledby="allow-label"
+                placeholder="spotify.com"
+                spellCheck={false}
+                autoComplete="off"
+                disabled={locked}
+                value={value}
+                onChange={(event) => {
+                  const next = [...hosts];
+                  next[index] = event.target.value;
+                  setAllowDrafts(next);
+                }}
+                onBlur={(event) => {
+                  const root = event.currentTarget.closest("[data-hosts]");
+                  const next = event.relatedTarget;
+                  if (root && next instanceof Node && root.contains(next)) return;
+                  const current = root
+                    ? [...root.querySelectorAll("input")].map((input) => input.value)
+                    : hosts;
+                  setAllowDrafts(null);
+                  setState((prev) => {
+                    const saved = setHosts(catchUp(prev, Date.now()), current);
+                    save(saved, cueRef.current);
+                    return saved;
+                  });
+                }}
+                className="h-10 min-w-0 flex-1 border-b border-line bg-transparent px-0 text-base disabled:opacity-50"
+              />
+              {hosts.length > 1 ? (
+                <button
+                  type="button"
+                  aria-label="Remove site"
+                  disabled={locked}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={(event) => {
+                    const root = event.currentTarget.closest("[data-hosts]");
+                    const current = root
+                      ? [...root.querySelectorAll("input")].map((input) => input.value)
+                      : hosts;
+                    current.splice(index, 1);
+                    setAllowDrafts(null);
+                    setState((prev) => {
+                      const saved = setHosts(catchUp(prev, Date.now()), current);
+                      save(saved, cueRef.current);
+                      return saved;
+                    });
+                  }}
+                  className="grid size-11 shrink-0 place-items-center rounded-md border border-line bg-paper disabled:opacity-50"
+                >
+                  <Minus className="size-4" />
+                </button>
+              ) : null}
+            </div>
+          ))}
+          {hosts.length < MAX_HOSTS ? (
+            <button
+              type="button"
+              aria-label="Add a site"
+              disabled={locked}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={(event) => {
+                const root = event.currentTarget.closest("[data-hosts]");
+                const current = root
+                  ? [...root.querySelectorAll("input")].map((input) => input.value)
+                  : hosts;
+                setAllowDrafts([...current, ""]);
+              }}
+              className="flex h-10 items-center justify-center text-sm font-semibold text-pine disabled:opacity-50"
+            >
+              + Add website
+            </button>
+          ) : null}
+        </div>
+      </div>
+      <p className="mt-4 text-center text-sm leading-relaxed text-muted">{hint}</p>
+      </section>
+
+      <img
+        src="/brand/product-preview.png"
+        alt="Breaklock popup and the blue break screen"
+        width={960}
+        height={600}
+        className="mt-8 w-full rounded-xl border border-line"
+      />
+
+      <section className="mt-10">
+        <h2 className="text-base font-semibold">Install</h2>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          Try the rhythm here. The extension on your computer is what blocks the tabs.
+        </p>
+        <a
+          href="breaklock.zip"
+          download="breaklock.zip"
+          className="mt-4 inline-flex text-sm font-semibold text-pine"
+        >
+          Download the extension
+        </a>
+        <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm leading-relaxed text-muted">
+          <li>Unzip the file.</li>
+          <li>
+            In the Chrome address bar open <code className="text-ink">chrome://extensions</code>
+          </li>
+          <li>Turn on Developer mode.</li>
+          <li>Choose Load unpacked and select the breaklock folder.</li>
+        </ol>
+        <button
+          type="button"
+          className="mt-4 text-sm text-pine underline decoration-line underline-offset-4"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText("chrome://extensions");
+              setCopied(true);
+            } catch {
+              setCopied(false);
+            }
+          }}
+        >
+          {copied ? "Address copied" : "Copy chrome://extensions"}
+        </button>
+        <p className="mt-4 text-sm leading-relaxed text-muted">
+          You cannot turn it off during a break. Chrome does not let extensions block the
+          extensions page. In a private window, allow the extension separately.
+        </p>
+      </section>
+    </main>
+  );
+}
+
+function MinuteRow({
+  label,
+  value,
+  min,
+  max,
+  decLabel,
+  incLabel,
+  onDraft,
+  onCommit,
+  onStep,
+  disabled,
+}: {
+  label: string;
+  value: string;
+  min: number;
+  max: number;
+  decLabel: string;
+  incLabel: string;
+  onDraft: (value: string) => void;
+  onCommit: (value: string) => void;
+  onStep: (delta: number) => void;
+  disabled?: boolean;
+}) {
+  const id = label === "Work" ? "work-label" : "break-label";
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span id={id} className="text-sm text-muted">
+        {label}
+      </span>
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          aria-label={decLabel}
+          onClick={() => onStep(-1)}
+          disabled={disabled}
+          className="grid size-8 place-items-center rounded border border-line bg-mist text-ink disabled:opacity-50"
+        >
+          <Minus className="size-3.5" />
+        </button>
+        <input
+          aria-labelledby={id}
+          inputMode="numeric"
+          min={min}
+          max={max}
+          value={value}
+          disabled={disabled}
+          onChange={(event) => onDraft(event.target.value)}
+          onBlur={(event) => onCommit(event.target.value)}
+          className="w-10 bg-transparent text-center text-sm font-semibold tabular-nums disabled:opacity-50"
+        />
+        <span className="text-sm font-semibold">min</span>
+        <button
+          type="button"
+          aria-label={incLabel}
+          onClick={() => onStep(1)}
+          disabled={disabled}
+          className="grid size-8 place-items-center rounded border border-line bg-mist text-ink disabled:opacity-50"
+        >
+          <Plus className="size-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+}

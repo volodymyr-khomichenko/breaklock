@@ -1,0 +1,229 @@
+/* global chrome */
+import { catchUp, disable, enable, normalize, setHosts, setMinutes } from "./cycle.js";
+import { pickCue } from "./cues.js";
+
+const KEYS = ["enabled", "workMinutes", "breakMinutes", "phase", "endsAt", "stopAfterBreak", "allowHosts", "allowHost"];
+const LOCK_URL = () => chrome.runtime.getURL("lock.html");
+
+let chain = Promise.resolve();
+
+function enqueue(task) {
+  const run = chain.then(task, task);
+  chain = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+async function read() {
+  const raw = await chrome.storage.local.get([...KEYS, "cue"]);
+  const state = normalize(raw);
+  return { ...state, cue: typeof raw.cue === "string" ? raw.cue : "" };
+}
+
+function same(a, b) {
+  return (
+    a.enabled === b.enabled &&
+    a.workMinutes === b.workMinutes &&
+    a.breakMinutes === b.breakMinutes &&
+    a.phase === b.phase &&
+    a.endsAt === b.endsAt &&
+    a.stopAfterBreak === b.stopAfterBreak &&
+    a.allowHosts.join() === b.allowHosts.join()
+  );
+}
+
+function minutesLeft(state, now = Date.now()) {
+  if (!state.enabled || state.phase === "off" || state.endsAt == null) return null;
+  return Math.max(0, Math.ceil((state.endsAt - now) / 60000));
+}
+
+function nextBadgeAt(state, now = Date.now()) {
+  if (!state.enabled || state.phase === "off" || state.endsAt == null) return null;
+  const remain = state.endsAt - now;
+  if (remain <= 0) return null;
+  const intoMinute = remain % 60000;
+  return now + (intoMinute === 0 ? 60000 : intoMinute);
+}
+
+async function paintBadge(state) {
+  const mins = minutesLeft(state);
+  await chrome.action.setBadgeText({ text: mins == null ? "" : String(mins) });
+  await chrome.action.setBadgeBackgroundColor({
+    color: state.phase === "break" ? "#111827" : "#2449D8",
+  });
+  if (chrome.action.setBadgeTextColor) {
+    await chrome.action.setBadgeTextColor({ color: "#ffffff" });
+  }
+  const when = nextBadgeAt(state);
+  if (when) {
+    const alarm = await chrome.alarms.get("badge");
+    if (!alarm || Math.abs(alarm.scheduledTime - when) > 1500) {
+      await chrome.alarms.create("badge", { when });
+    }
+  } else if (await chrome.alarms.get("badge")) {
+    await chrome.alarms.clear("badge");
+  }
+  const title =
+    mins == null
+      ? "Breaklock"
+      : state.phase === "break"
+        ? `Breaklock — ${mins} min left, sites blocked`
+        : `Breaklock — ${mins} min left`;
+  await chrome.action.setTitle({ title });
+}
+
+async function paint(state) {
+  if (!(await chrome.alarms.get("watch"))) {
+    await chrome.alarms.create("watch", { periodInMinutes: 1 });
+  }
+  if (state.enabled && state.endsAt != null) {
+    const alarm = await chrome.alarms.get("phase");
+    if (!alarm || Math.abs(alarm.scheduledTime - state.endsAt) > 1500) {
+      await chrome.alarms.create("phase", { when: state.endsAt });
+    }
+  } else if (await chrome.alarms.get("phase")) {
+    await chrome.alarms.clear("phase");
+  }
+
+  await paintBadge(state);
+}
+
+function notify(title, message) {
+  chrome.notifications.create("breaklock-phase", {
+    type: "basic",
+    iconUrl: "icons/icon128.png",
+    title,
+    message,
+    priority: 2,
+  });
+}
+
+async function commit(prev, next) {
+  const cue =
+    prev.phase !== "work" && next.phase === "work"
+      ? pickCue(prev.cue)
+      : next.phase === "work"
+        ? prev.cue || ""
+        : "";
+  const stored = { ...next, cue };
+  await chrome.storage.local.set(stored);
+  await paint(stored);
+  if (prev.phase !== "break" && stored.phase === "break") {
+    notify("Breaklock", `Sites are closed for ${stored.breakMinutes} min.`);
+    await reinforce();
+  } else if (prev.phase === "break" && stored.phase === "work") {
+    notify("Back to work", `The next ${stored.workMinutes} min.`);
+  } else if (stored.phase === "off") {
+    chrome.notifications.clear("breaklock-phase");
+  }
+  return stored;
+}
+
+async function sync() {
+  const prev = await read();
+  const next = catchUp(prev, Date.now());
+  if (!same(prev, next)) return commit(prev, next);
+  await paint(next);
+  return next;
+}
+
+function isOwn(url) {
+  return typeof url === "string" && url.startsWith(chrome.runtime.getURL(""));
+}
+
+function shouldRedirect(url) {
+  if (!url || isOwn(url)) return false;
+  return (
+    url === "about:blank" ||
+    url.startsWith("https://chromewebstore.google.com") ||
+    url.startsWith("https://chrome.google.com/webstore") ||
+    url.startsWith("chrome://newtab") ||
+    url.startsWith("chrome://new-tab-page") ||
+    url.startsWith("chrome-search://")
+  );
+}
+
+async function reinforce() {
+  const tabs = await chrome.tabs.query({});
+  await Promise.all(
+    tabs.map(async (tab) => {
+      if (tab.id == null) return;
+      const url = tab.url || tab.pendingUrl || "";
+      if (shouldRedirect(url)) {
+        try {
+          await chrome.tabs.update(tab.id, { url: LOCK_URL() });
+        } catch {
+          /* internal pages can refuse */
+        }
+        return;
+      }
+      if (url.startsWith("http://") || url.startsWith("https://")) {
+        try {
+          await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] });
+        } catch {
+          /* chrome web store and restricted pages */
+        }
+      }
+    }),
+  );
+}
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  enqueue(async () => {
+    const current = await sync();
+    if (!message || message.type === "get") {
+      sendResponse(current);
+      return;
+    }
+    if (message.type === "enable") {
+      const next = enable(current, Date.now());
+      sendResponse(same(current, next) ? current : await commit(current, next));
+      return;
+    }
+    if (message.type === "disable") {
+      const next = disable(current, Date.now(), message.takeBreak === true);
+      sendResponse({
+        ...(same(current, next) ? current : await commit(current, next)),
+        rejected: current.phase === "break",
+      });
+      return;
+    }
+    if (message.type === "settings") {
+      if (current.phase === "break") {
+        sendResponse(current);
+        return;
+      }
+      let next = setMinutes(current, "work", message.workMinutes);
+      next = setMinutes(next, "break", message.breakMinutes);
+      next = setHosts(next, message.allowHosts);
+      sendResponse(same(current, next) ? current : await commit(current, next));
+    }
+  }).catch((error) => {
+    sendResponse({ error: String(error) });
+  });
+  return true;
+});
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === "phase" || alarm.name === "watch" || alarm.name === "badge") enqueue(() => sync());
+});
+
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  const url = info.url;
+  if (!url || !shouldRedirect(url)) return;
+  enqueue(async () => {
+    const state = await sync();
+    if (state.phase !== "break") return;
+    try {
+      await chrome.tabs.update(tabId, { url: LOCK_URL() });
+    } catch {
+      /* ignore */
+    }
+  });
+});
+
+chrome.runtime.onInstalled.addListener(() => enqueue(() => sync()));
+chrome.runtime.onStartup.addListener(() => enqueue(() => sync()));
+enqueue(() => sync());

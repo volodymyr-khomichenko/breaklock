@@ -1,0 +1,200 @@
+/* global chrome */
+import { formatRemaining } from "./cycle.js";
+
+const phaseEl = document.querySelector("#phase");
+const timeEl = document.querySelector("#time");
+const toggleEl = document.querySelector("#toggle");
+const hintEl = document.querySelector("#hint");
+const cueEl = document.querySelector("#cue");
+const workEl = document.querySelector("#work");
+const breakEl = document.querySelector("#break");
+const hostsEl = document.querySelector("#hosts");
+const addHostEl = document.querySelector("#add-host");
+const choiceEl = document.querySelector("#choice");
+const steppers = ["work-dec", "work-inc", "break-dec", "break-inc"].map((id) =>
+  document.querySelector(`#${id}`),
+);
+
+let state = null;
+let dirty = false;
+let asking = false;
+
+function hostList() {
+  return [...hostsEl.querySelectorAll("input")].map((input) => input.value);
+}
+
+function renderHosts(values) {
+  const locked = state?.phase === "break";
+  const rows = values.length ? values : [""];
+  hostsEl.replaceChildren();
+  rows.forEach((value, index) => {
+    const row = document.createElement("div");
+    row.className = "host";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.placeholder = "spotify.com";
+    input.spellcheck = false;
+    input.autocomplete = "off";
+    input.value = value;
+    input.disabled = locked;
+    input.setAttribute("aria-label", `Allowed site ${index + 1}`);
+    input.addEventListener("blur", () => pushSettings());
+    row.append(input);
+    if (rows.length > 1) {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "−";
+      remove.setAttribute("aria-label", "Remove site");
+      remove.disabled = locked;
+      remove.addEventListener("click", () => {
+        row.remove();
+        if (!hostsEl.querySelector("input")) renderHosts([""]);
+        pushSettings();
+      });
+      row.append(remove);
+    }
+    hostsEl.append(row);
+  });
+  addHostEl.disabled = locked || rows.length >= 5;
+}
+
+function hint() {
+  if (!state) return "";
+  if (state.phase === "break") {
+    return state.allowHosts?.length
+      ? `Closed, except ${state.allowHosts.join(", ")}.`
+      : "Tabs stay closed until the time is up.";
+  }
+  if (state.phase === "work") {
+    return dirty
+      ? "The new time starts with the next block."
+      : "Stop asks whether to take the break.";
+  }
+  return `${state.workMinutes} min of work, then ${state.breakMinutes} min with tabs closed.`;
+}
+
+function paint() {
+  if (!state) return;
+  const locked = state.phase === "break";
+  phaseEl.textContent = state.phase === "work" ? "Work session" : locked ? "Break" : "Ready";
+  const ms =
+    state.phase === "off" || state.endsAt == null
+      ? state.workMinutes * 60000
+      : state.endsAt - Date.now();
+  timeEl.textContent = formatRemaining(ms);
+  toggleEl.textContent = state.phase === "off" ? "Start session" : locked ? "Locked" : "Stop";
+  toggleEl.disabled = locked;
+  toggleEl.classList.toggle("quiet", state.phase === "work");
+  toggleEl.hidden = asking && state.phase === "work";
+  choiceEl.hidden = !(asking && state.phase === "work");
+  for (const button of steppers) button.disabled = locked;
+  workEl.disabled = locked;
+  breakEl.disabled = locked;
+  if (document.activeElement !== workEl) workEl.value = String(state.workMinutes);
+  if (document.activeElement !== breakEl) breakEl.value = String(state.breakMinutes);
+  if (!hostsEl.contains(document.activeElement)) {
+    renderHosts(state.allowHosts?.length ? state.allowHosts : [""]);
+  } else {
+    addHostEl.disabled = locked || hostList().length >= 5;
+    for (const input of hostsEl.querySelectorAll("input, button")) input.disabled = locked;
+  }
+  if (state.phase === "work" && state.cue) {
+    cueEl.hidden = false;
+    cueEl.textContent = state.cue;
+  } else {
+    cueEl.hidden = true;
+    cueEl.textContent = "";
+  }
+  hintEl.textContent = hint();
+}
+
+async function call(message) {
+  const next = await chrome.runtime.sendMessage(message);
+  if (!next || next.error) return;
+  if (state && next.phase !== state.phase) {
+    dirty = false;
+    asking = false;
+  }
+  state = next;
+  paint();
+}
+
+toggleEl.addEventListener("click", () => {
+  if (!state || state.phase === "break") return;
+  if (state.phase === "work") {
+    asking = true;
+    paint();
+    return;
+  }
+  call({ type: "enable" });
+});
+
+document.querySelector("#take-break").addEventListener("click", () => {
+  asking = false;
+  call({ type: "disable", takeBreak: true });
+});
+
+document.querySelector("#just-off").addEventListener("click", () => {
+  asking = false;
+  call({ type: "disable", takeBreak: false });
+});
+
+function pushSettings() {
+  if (!state || state.phase === "break") return;
+  const workRaw = workEl.value.trim();
+  const breakRaw = breakEl.value.trim();
+  if (workRaw === "" || breakRaw === "") return;
+  if (state.phase === "work") dirty = true;
+  call({
+    type: "settings",
+    workMinutes: Number(workRaw),
+    breakMinutes: Number(breakRaw),
+    allowHosts: hostList(),
+  });
+}
+
+function bindDraft(input) {
+  input.addEventListener("input", () => {
+    const raw = input.value.trim();
+    if (raw === "") return;
+    const max = Number(input.max);
+    if (Number(raw) > max) input.value = String(max);
+    if (Number(input.value) < Number(input.min)) return;
+    pushSettings();
+  });
+  input.addEventListener("blur", () => {
+    if (input.value.trim() === "" && state) {
+      input.value = String(input === workEl ? state.workMinutes : state.breakMinutes);
+      return;
+    }
+    pushSettings();
+  });
+}
+
+bindDraft(workEl);
+bindDraft(breakEl);
+
+addHostEl.addEventListener("click", () => {
+  const values = hostList();
+  if (values.length >= 5) return;
+  renderHosts([...values, ""]);
+  hostsEl.querySelector(".host:last-child input")?.focus();
+});
+
+function step(input, delta) {
+  const next = Number(input.value || 0) + delta;
+  input.value = String(next);
+  if (Number(input.value) < Number(input.min)) input.value = input.min;
+  pushSettings();
+}
+
+document.querySelector("#work-dec").addEventListener("click", () => step(workEl, -1));
+document.querySelector("#work-inc").addEventListener("click", () => step(workEl, 1));
+document.querySelector("#break-dec").addEventListener("click", () => step(breakEl, -1));
+document.querySelector("#break-inc").addEventListener("click", () => step(breakEl, 1));
+
+call({ type: "get" });
+setInterval(() => {
+  if (state && state.phase !== "off") paint();
+}, 250);
+setInterval(() => call({ type: "get" }), 1000);

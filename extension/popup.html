@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Breaklock</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main>
+      <p class="brand"><img src="icons/icon32.png" width="22" height="22" alt="" />Breaklock</p>
+      <p id="phase" class="phase">Off</p>
+      <p id="time" class="time" aria-live="polite">30:00</p>
+      <p id="cue" class="cue" hidden></p>
+      <button id="toggle" class="main" type="button">Start session</button>
+      <div id="choice" hidden>
+        <p class="ask">Start a break?</p>
+        <div class="choice">
+          <button id="take-break" class="main" type="button">Start break</button>
+          <button id="just-off" class="main quiet" type="button">Just stop</button>
+        </div>
+      </div>
+      <div class="rows">
+        <div class="row">
+          <span id="work-label">Work</span>
+          <div class="step">
+            <button id="work-dec" type="button" aria-label="Decrease work time">−</button>
+            <input id="work" type="number" inputmode="numeric" min="1" max="180" value="30" aria-labelledby="work-label" />
+            <span class="unit">min</span>
+            <button id="work-inc" type="button" aria-label="Increase work time">+</button>
+          </div>
+        </div>
+        <div class="row">
+          <span id="break-label">Break</span>
+          <div class="step">
+            <button id="break-dec" type="button" aria-label="Decrease break time">−</button>
+            <input id="break" type="number" inputmode="numeric" min="1" max="120" value="15" aria-labelledby="break-label" />
+            <span class="unit">min</span>
+            <button id="break-inc" type="button" aria-label="Increase break time">+</button>
+          </div>
+        </div>
+      </div>
+      <div class="allow">
+        <span id="allow-label">Sites allowed on break</span>
+        <div id="hosts"></div>
+        <button id="add-host" class="add" type="button">+ Add website</button>
+      </div>
+      <p id="hint" class="hint"></p>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
