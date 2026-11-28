@@ -1,6 +1,6 @@
 /* global chrome */
 import { catchUp, disable, enable, normalize, setHosts, setMinutes } from "./cycle.js";
-import { pickCue, pickRest } from "./cues.js";
+import { parseRest, pickRest } from "./cues.js";
 import { resumePlan, resumeTab, sessionPlan, shouldRedirect, tabPlan } from "./guard.js";
 
 const KEYS = ["enabled", "workMinutes", "breakMinutes", "phase", "endsAt", "stopAfterBreak", "allowHosts", "allowHost"];
@@ -106,17 +106,14 @@ function notify(title, message) {
 }
 
 async function commit(prev, next) {
-  const cue =
-    prev.phase !== "work" && next.phase === "work"
-      ? pickCue(prev.cue)
-      : next.phase === "work"
-        ? prev.cue || ""
-        : "";
+  const cue = "";
   const restCue =
     prev.phase !== "break" && next.phase === "break"
       ? pickRest(prev.restCue)
       : next.phase === "break"
-        ? prev.restCue || pickRest("")
+        ? parseRest(prev.restCue)
+          ? prev.restCue
+          : pickRest("")
         : "";
   const stored = { ...next, cue, restCue };
   await chrome.storage.local.set(stored);

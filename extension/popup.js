@@ -1,13 +1,11 @@
 /* global chrome */
 import { formatRemaining } from "./cycle.js";
-import { pickCue, pickRest } from "./cues.js";
 import { addHostRow, commitHostEnter, removeHostRow, rowHasRemove, rowsForSaved } from "./hosts.js";
 
 const phaseEl = document.querySelector("#phase");
 const timeEl = document.querySelector("#time");
 const toggleEl = document.querySelector("#toggle");
 const hintEl = document.querySelector("#hint");
-const cueEl = document.querySelector("#cue");
 const workEl = document.querySelector("#work");
 const breakEl = document.querySelector("#break");
 const hostsEl = document.querySelector("#hosts");
@@ -20,7 +18,6 @@ const steppers = ["work-dec", "work-inc", "break-dec", "break-inc"].map((id) =>
 let state = null;
 let dirty = false;
 let asking = false;
-const opened = { work: pickCue(""), rest: pickRest("") };
 
 let renderingHosts = false;
 
@@ -116,8 +113,6 @@ function paint() {
     addHostEl.disabled = locked || hostList().length >= 5;
     for (const input of hostsEl.querySelectorAll("input, button")) input.disabled = locked;
   }
-  cueEl.hidden = false;
-  cueEl.textContent = locked ? opened.rest : opened.work;
   hintEl.textContent = hint();
 }
 

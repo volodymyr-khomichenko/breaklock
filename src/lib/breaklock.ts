@@ -10,4 +10,4 @@ export {
   setMinutes,
 } from "../../extension/cycle.js";
 export type { PhaseState } from "../../extension/cycle.js";
-export { pickCue, pickRest } from "../../extension/cues.js";
+export { parseRest, pickRest } from "../../extension/cues.js";

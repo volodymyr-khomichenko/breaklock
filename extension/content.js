@@ -12,7 +12,10 @@
   let endsAt = null;
   let allowHosts = [];
   let restCue = "";
-  let quoteEl = null;
+  let lockEl = null;
+  let headlineEl = null;
+  let detailEl = null;
+  let cardEl = null;
   let exceptEl = null;
   let host = null;
   let timeEl = null;
@@ -41,8 +44,25 @@
     event.stopPropagation();
   }
 
+  function parseRest(raw) {
+    if (typeof raw !== "string" || !raw.startsWith("{")) return null;
+    try {
+      const data = JSON.parse(raw);
+      const themes = ["shore", "sage", "dune", "dusk", "lagoon", "dawn"];
+      if (typeof data?.headline !== "string" || typeof data?.description !== "string") return null;
+      if (!themes.includes(data.theme)) return null;
+      return data;
+    } catch {
+      return null;
+    }
+  }
+
   function fillCopy() {
-    if (quoteEl) quoteEl.textContent = restCue;
+    const message = parseRest(restCue);
+    if (lockEl) lockEl.className = `lock theme-${message?.theme || "shore"}`;
+    if (cardEl) cardEl.hidden = !message;
+    if (headlineEl) headlineEl.textContent = message ? message.headline : "";
+    if (detailEl) detailEl.textContent = message ? message.description : "";
     if (exceptEl) exceptEl.textContent = allowHosts.length ? `Except ${allowHosts.join(", ")}.` : "";
   }
 
@@ -75,61 +95,53 @@
         <style>
           :host { all: initial; }
           .lock {
-            position: fixed;
-            inset: 0;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            box-sizing: border-box;
-            padding: 24px;
-            background: #2449d8;
-            color: #ffffff;
-            text-align: center;
+            --sky: #c5e4dc; --sand: #f6d7b8; --glow: rgba(255, 214, 168, 0.85);
+            --pool: rgba(162, 210, 204, 0.7); --ink: #16324a; --quiet: #3e5668;
+            position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+            box-sizing: border-box; overflow: hidden; padding: 24px; text-align: center;
+            color: var(--ink);
+            background: linear-gradient(180deg, var(--sky) 0%, #f7f3ea 46%, var(--sand) 100%);
             font-family: Roboto, Arial, sans-serif;
           }
-          .kicker {
-            margin: 0;
-            font-size: 28px;
-            font-weight: 600;
-          }
-          .time {
-            margin: 20px 0 0;
-            font-size: clamp(72px, 18vw, 120px);
-            font-weight: 700;
-            letter-spacing: -0.03em;
-            line-height: 1;
-            font-variant-numeric: tabular-nums;
-          }
-          .note {
-            max-width: 640px;
-            margin: 28px 0 0;
-            font-size: 18px;
-            line-height: 1.45;
-          }
-          .quote {
-            max-width: 640px;
-            margin: 20px 0 0;
-            font-size: 16px;
-            line-height: 1.45;
-          }
-          .except {
-            max-width: 520px;
-            margin: 16px 0 0;
-            font-size: 14px;
-            line-height: 1.45;
-          }
+          .theme-sage { --sky: #d7eadc; --sand: #e4f0df; --glow: rgba(255, 226, 186, 0.8); --pool: rgba(176, 214, 184, 0.75); }
+          .theme-dune { --sky: #f6e6cf; --sand: #f6c9a2; --glow: rgba(255, 196, 150, 0.85); --pool: rgba(244, 214, 176, 0.7); }
+          .theme-dusk { --sky: #ddd8f0; --sand: #f6e3ea; --glow: rgba(244, 214, 228, 0.85); --pool: rgba(198, 196, 230, 0.72); }
+          .theme-lagoon { --sky: #c9ebe6; --sand: #d7f0e4; --glow: rgba(255, 228, 196, 0.75); --pool: rgba(150, 214, 206, 0.75); }
+          .theme-dawn { --sky: #fde7cf; --sand: #f8d0b0; --glow: rgba(255, 186, 150, 0.8); --pool: rgba(250, 220, 190, 0.7); }
+          .sun, .wash { position: absolute; border-radius: 50%; pointer-events: none; }
+          .sun { width: min(70vw, 520px); height: min(70vw, 520px); right: -8vw; bottom: -18vh; background: var(--glow); }
+          .wash { width: min(80vw, 640px); height: min(54vw, 420px); left: -12vw; top: -16vh; background: var(--pool); }
+          .stage { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; width: min(100%, 640px); }
+          .kicker, .time, .note, .headline, .detail, .except { margin: 0; }
+          .kicker { font-size: 13px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--quiet); }
+          .time { margin-top: 8px; color: var(--ink); font-size: clamp(56px, 14vw, 104px); font-weight: 700; letter-spacing: -0.03em; line-height: 0.95; font-variant-numeric: tabular-nums; }
+          .card { width: min(100%, 520px); margin-top: 22px; padding: 16px 18px 18px; border-radius: 18px; background: rgba(255, 255, 255, 0.82); }
+          .card[hidden] { display: none; }
+          .headline { color: var(--ink); font-size: clamp(20px, 4vw, 28px); font-weight: 700; line-height: 1.25; }
+          .detail { margin-top: 8px; color: var(--quiet); font-size: clamp(14px, 2.4vw, 16px); font-weight: 400; line-height: 1.45; }
+          .note { max-width: 520px; margin-top: 16px; color: var(--quiet); font-size: 14px; line-height: 1.4; }
+          .except { max-width: 520px; margin-top: 8px; color: var(--quiet); font-size: 13px; line-height: 1.4; }
         </style>
-        <div class="lock">
-          <p class="kicker">Break</p>
-          <p class="time" id="time">00:00</p>
-          <p class="note" id="note">Protect your focus. Break with discipline.</p>
-          <p class="quote" id="quote"></p>
-          <p class="except" id="except"></p>
+        <div class="lock theme-shore" id="lock">
+          <div class="sun"></div>
+          <div class="wash"></div>
+          <div class="stage">
+            <p class="kicker">Break</p>
+            <p class="time" id="time">00:00</p>
+            <div class="card" id="card" hidden>
+              <p class="headline" id="headline"></p>
+              <p class="detail" id="detail"></p>
+            </div>
+            <p class="note" id="note">Protect your focus. Break with discipline.</p>
+            <p class="except" id="except"></p>
+          </div>
         </div>
       `;
+      lockEl = shadow.getElementById("lock");
       timeEl = shadow.getElementById("time");
-      quoteEl = shadow.getElementById("quote");
+      cardEl = shadow.getElementById("card");
+      headlineEl = shadow.getElementById("headline");
+      detailEl = shadow.getElementById("detail");
       exceptEl = shadow.getElementById("except");
       fillCopy();
       host.addEventListener("contextmenu", (event) => event.preventDefault());
@@ -148,7 +160,10 @@
     host?.remove();
     host = null;
     timeEl = null;
-    quoteEl = null;
+    lockEl = null;
+    cardEl = null;
+    headlineEl = null;
+    detailEl = null;
     exceptEl = null;
     document.documentElement.style.removeProperty("overflow");
   }

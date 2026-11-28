@@ -6,13 +6,20 @@
     <title>Breaklock</title>
     <link rel="stylesheet" href="lock.css" />
   </head>
-  <body>
+  <body class="theme-shore">
     <main>
-      <p id="phase" class="phase">Break</p>
-      <p id="time" class="time" aria-live="polite">00:00</p>
-      <p id="note" class="note">Protect your focus. Break with discipline.</p>
-      <p id="quote" class="quote"></p>
-      <p id="except" class="except" hidden></p>
+      <div class="sun"></div>
+      <div class="wash"></div>
+      <div class="stage">
+        <p id="phase" class="phase">Break</p>
+        <p id="time" class="time" aria-live="polite">00:00</p>
+        <div id="card" class="card" hidden>
+          <p id="headline" class="headline"></p>
+          <p id="detail" class="detail"></p>
+        </div>
+        <p id="note" class="note">Protect your focus. Break with discipline.</p>
+        <p id="except" class="except" hidden></p>
+      </div>
     </main>
     <script type="module" src="lock.js"></script>
   </body>
