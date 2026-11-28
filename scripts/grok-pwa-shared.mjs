@@ -157,8 +157,11 @@ export function renderInstallPageHtml(template, { host, url } = {}) {
     .replaceAll("{{APP_URL}}", escapeHtml(stripInstallParams(url)));
 }
 
-export function renderWebManifest(hostHeader) {
-  const name = appNameFromHost(hostHeader);
+export function renderWebManifest(hostHeader, site = {}) {
+  const fromHost = appNameFromHost(hostHeader);
+  const fromSite =
+    site && typeof site === "object" ? String(site.title ?? "").trim() : "";
+  const name = fromHost !== DEFAULT_APP_NAME ? fromHost : fromSite || fromHost;
   return JSON.stringify(
     {
       name,
@@ -167,12 +170,22 @@ export function renderWebManifest(hostHeader) {
       start_url: "/",
       scope: "/",
       display: "standalone",
-      background_color: "#000000",
-      theme_color: "#000000",
+      background_color: "#ffffff",
+      theme_color: "#2449D8",
       icons: [
         {
           src: "/__grok/icon-180.png",
           sizes: "180x180",
+          type: "image/png",
+        },
+        {
+          src: "/brand/icon-192.png",
+          sizes: "192x192",
+          type: "image/png",
+        },
+        {
+          src: "/brand/icon-512.png",
+          sizes: "512x512",
           type: "image/png",
         },
       ],
