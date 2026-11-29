@@ -8,11 +8,11 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Breaklock – Free Focus Timer for Chrome" },
+      { title: "Breaklock – Free Pomodoro & Deep Work Timer" },
       {
         name: "description",
         content:
-          "Breaklock is a free focus timer for deep work, with mandatory breaks and automatic website blocking during rest periods.",
+          "Free Pomodoro timer for Chrome with customizable focus sessions, mandatory breaks, and automatic website blocking. Build better deep work habits with Breaklock.",
       },
       { name: "theme-color", content: "#ffffff" },
     ],

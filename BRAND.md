@@ -5,7 +5,7 @@ Permanent source of truth. Do not redraw, regenerate, or replace the approved gr
 ## Identity
 
 - Name: Breaklock
-- Full name: Breaklock – Deep Work & Focus Timer
+- Full name: Breaklock – Pomodoro & Deep Work Timer
 - Tagline: Deep Work. Real Breaks.
 - Message: Protect your focus. Break with discipline.
 - Concept: Protected Focus
@@ -52,11 +52,45 @@ The extension copies of the four PNG icons live in `extension/icons/` and must s
 - The standalone window is 420×760 and uses the same interface. It shows the next break time during a focus session, and says clearly when the extension is not connected and website blocking is not active.
 - Off state button: Start session. Stopping a focus session asks Start break or Just stop.
 - Break lock is the Clean Focus screen: white background, the approved logo and Breaklock wordmark, “BREAK IN PROGRESS”, a large countdown, an elapsed progress bar, the local unlock time, one slogan with a supporting sentence, three non-interactive activity cards, and the footer “DEEP WORK. REAL BREAKS.” The same content set stays up for the whole break and rotates through all 20 sets before repeating.
-- The website is one column on `#F4F6FA`: the headline, the message, Add to Chrome, the live timer, then the approved product preview.
+- The website is one column on `#F4F6FA`: the product name, the tagline, the H1, Add to Chrome, the live timer, then the approved product preview. Explanatory sections sit under that. The timer itself is unchanged.
 
 ## SEO
 
-- Store name: Breaklock – Deep Work & Focus Timer
-- Title: Breaklock – Free Focus Timer for Chrome
-- Description: Breaklock is a free focus timer for deep work, with mandatory breaks and automatic website blocking during rest periods.
-- Keywords, used naturally: Focus Timer, Deep Work Timer, Productivity Timer, Work and Break Timer, Website Blocker, Chrome Focus Timer.
+Canonical site: `https://breaklock-two.vercel.app/`. The standalone timer at `/?app=1` is `noindex` and is not in the sitemap.
+
+- Store name: Breaklock – Pomodoro & Deep Work Timer
+- Store short description: A free Pomodoro timer with customizable focus sessions, mandatory breaks, and automatic website blocking.
+- Title: Breaklock – Free Pomodoro & Deep Work Timer
+- Description: Free Pomodoro timer for Chrome with customizable focus sessions, mandatory breaks, and automatic website blocking. Build better deep work habits with Breaklock.
+- H1: Pomodoro Timer for Deep Work
+- Supporting line: Protect your focus. Break with discipline.
+- Positioning: a customizable Pomodoro-inspired timer. Defaults are 30 minutes of work and 15 minutes of rest. Breaks are mandatory. The extension blocks websites during the break.
+
+Primary keywords, used naturally: Pomodoro Timer, Pomodoro Chrome Extension, Free Pomodoro Timer, Focus Timer, Deep Work Timer.
+
+Secondary keywords, used naturally: Productivity Timer, Pomodoro Technique, Work and Break Timer, Study Timer, Website Blocker, Focus and Break Timer, Custom Pomodoro Timer, Chrome Focus Timer, Break Reminder.
+
+### Chrome Web Store listing
+
+Name: Breaklock – Pomodoro & Deep Work Timer
+
+Short description: A free Pomodoro timer with customizable focus sessions, mandatory breaks, and automatic website blocking.
+
+Detailed description:
+
+Breaklock is a free Pomodoro and deep work timer for Chrome. Run a customizable focus session, then take a mandatory break. During the break, distracting websites are blocked.
+
+The default rhythm is 30 minutes of work and 15 minutes of rest. Change either interval before the next session. Allow up to five websites to stay open during a break.
+
+Deep Work. Real Breaks.
+
+### Technical
+
+- Unique title and meta description on the landing page.
+- Canonical URL on the landing page and on `/?app=1`.
+- Open Graph title is the brand name Breaklock. Open Graph description matches the meta description. The share image is the existing `public/og.jpg`. Twitter uses the large-image card. Do not add `og:*` or `twitter:*` tags in the page head; the site injector owns those.
+- SoftwareApplication structured data on the landing page only.
+- `public/sitemap.xml` lists the landing page. `public/robots.txt` points at that sitemap and disallows `?app=`.
+- `/?app=1` sends `noindex, nofollow` so the timer window is not a second search result.
+- Google Search Console is not verified in the repo. Add the HTML tag or DNS record from Search Console when the property token exists. Do not invent one.
+- Product images that carry meaning have a written alt. The logo files are unchanged.

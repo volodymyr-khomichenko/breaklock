@@ -19,16 +19,51 @@ import { BreakScreen } from "@/components/break-screen";
 import { applyRotation, progressPercent, snapshotSet, unlockLabel, type BreakRotation, type BreakSet } from "../../extension/break-sets.js";
 import sessionCss from "../session.css?inline";
 
+const CANONICAL_URL = "https://breaklock-two.vercel.app/";
+const SEO_DESCRIPTION =
+  "Free Pomodoro timer for Chrome with customizable focus sessions, mandatory breaks, and automatic website blocking. Build better deep work habits with Breaklock.";
+
 export const Route = createFileRoute("/")({
   validateSearch: (search: Record<string, unknown>): { app?: "1" } => ({
     app: search.app === "1" || search.app === 1 ? "1" : undefined,
   }),
+  head: ({ match }) => {
+    const appMode = match.search.app === "1";
+    if (appMode) {
+      return {
+        meta: [
+          { title: "Breaklock" },
+          { name: "robots", content: "noindex, nofollow" },
+        ],
+        links: [{ rel: "canonical", href: CANONICAL_URL }],
+      };
+    }
+    return {
+      meta: [
+        { name: "robots", content: "index, follow" },
+        {
+          "script:ld+json": {
+            "@context": "https://schema.org",
+            "@type": "SoftwareApplication",
+            name: "Breaklock – Pomodoro & Deep Work Timer",
+            applicationCategory: "BrowserApplication",
+            operatingSystem: "Chrome",
+            url: CANONICAL_URL,
+            image: `${CANONICAL_URL}brand/product-preview.png`,
+            description: SEO_DESCRIPTION,
+            offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+          },
+        },
+      ],
+      links: [{ rel: "canonical", href: CANONICAL_URL }],
+    };
+  },
   component: Home,
 });
 
 const STORAGE_KEY = "breaklock";
 const CHROME_STORE_LISTED = false;
-const EXTENSION_VERSION = "1.3.10";
+const EXTENSION_VERSION = "1.3.11";
 
 function save(state: PhaseState, cue: string, restCue = "") {
   try {
@@ -311,7 +346,7 @@ function Home() {
           <img src="/brand/logo-mark.svg" alt="" />
           Breaklock
           <div>
-            <small>Deep Work & Focus Timer</small>
+            <small>Pomodoro & Deep Work Timer</small>
           </div>
         </header>
         <section className={running ? "panel timer live" : "panel timer"}>
@@ -467,16 +502,25 @@ function Home() {
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col px-5 py-10">
       <header className="flex items-center gap-3">
-        <img src="/brand/logo-mark.svg" alt="" width={36} height={36} className="size-9" />
+        <img
+        src="/brand/logo-mark.svg"
+        alt="Breaklock logo"
+        width={36}
+        height={36}
+        className="size-9"
+      />
         <div>
           <p className="text-base font-bold leading-tight">Breaklock</p>
-          <p className="text-xs text-muted">Deep Work & Focus Timer</p>
+          <p className="text-xs text-muted">Pomodoro & Deep Work Timer</p>
         </div>
       </header>
-      <h1 className="mt-8 text-4xl font-semibold leading-tight tracking-tight">Deep Work. Real Breaks.</h1>
+      <p className="mt-8 text-sm font-semibold text-pine">Deep Work. Real Breaks.</p>
+      <h1 className="mt-2 text-4xl font-semibold leading-tight tracking-tight">Pomodoro Timer for Deep Work</h1>
       <p className="mt-3 text-base text-ink">Protect your focus. Break with discipline.</p>
       <p className="mt-3 text-sm leading-relaxed text-muted">
-        A professional focus timer for deep work, with mandatory breaks and website blocking during rest.
+        Breaklock is a free Pomodoro and deep work timer that helps you stay focused, take real breaks, and
+        build sustainable productivity habits. Customize your work and break intervals, block distracting
+        websites during breaks, and return to work refreshed.
       </p>
       <div className="mt-6">
         <a
@@ -493,10 +537,12 @@ function Home() {
       <div className="mt-8">{session}</div>
       <img
         src="/brand/product-preview.png"
-        alt="Breaklock popup, the app window, and the break screen"
+        alt="Breaklock Pomodoro timer: the popup, the app window, and the break screen"
         width={960}
         height={600}
         className="mt-8 w-full rounded-xl border border-line"
+        decoding="async"
+        loading="lazy"
       />
       <section className="mt-10">
         <h2 className="text-base font-semibold">Install</h2>
@@ -537,6 +583,7 @@ function Home() {
           extensions page. In a private window, allow the extension separately.
         </p>
       </section>
+      <SeoGuide />
       <footer className="mt-10 text-sm text-muted">
         <a
           href="https://khomichenko.com/privacy-policy/"
@@ -546,6 +593,105 @@ function Home() {
         </a>
       </footer>
     </main>
+  );
+}
+
+function SeoGuide() {
+  return (
+    <div className="mt-10 space-y-8">
+      <section>
+        <h2 className="text-base font-semibold">What is Breaklock?</h2>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          Breaklock is a free Pomodoro timer and Chrome focus timer for deep work. You run a focus session,
+          then take a mandatory break before the next one. The default rhythm is 30 minutes of work and 15
+          minutes of rest. It is a Pomodoro-inspired productivity timer, not a fixed 25-and-5 clock.
+        </p>
+      </section>
+      <section>
+        <h2 className="text-base font-semibold">How the Pomodoro Timer works</h2>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          Start a session from the popup or from this page. The timer counts down the focus block. When it
+          ends, Breaklock starts the break. With the Pomodoro Chrome extension installed, distracting tabs
+          stay closed until the break finishes. The same break screen stays up for the whole rest. When the
+          time is up, the next work block is ready.
+        </p>
+      </section>
+      <section>
+        <h2 className="text-base font-semibold">Why mandatory breaks matter</h2>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          A focus timer only helps if the pause is real. Breaks you can skip turn into more sitting. Breaklock
+          makes the rest part of the session: while a break is running, the extension cannot be switched off.
+          That is what makes it a work and break timer, not only a countdown.
+        </p>
+      </section>
+      <section>
+        <h2 className="text-base font-semibold">Customizable work and break intervals</h2>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          Defaults are 30 minutes of focus and 15 minutes of recovery. Change either length while the timer is
+          idle. The new length starts with the next block. Use a classic Pomodoro technique of 25 and 5, a
+          longer deep work block, or a study timer that fits the task. It is a custom Pomodoro timer.
+        </p>
+      </section>
+      <section>
+        <h2 className="text-base font-semibold">Automatic website blocking during breaks</h2>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          The website blocker runs during the break, not during focus. The Chrome extension closes distracting
+          tabs and keeps the break screen in front of them, which is the break reminder. You can allow up to
+          five sites, such as music or a calendar, and those stay open. Without the extension, this page is
+          still a focus and break timer, and it says clearly that website blocking is not active.
+        </p>
+      </section>
+      <section>
+        <h2 className="text-base font-semibold">Breaklock vs. traditional Pomodoro timers</h2>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          A traditional Pomodoro timer usually counts 25 minutes, then a 5-minute pause you can ignore.
+          Breaklock keeps the same idea — focused work, then recovery — and changes two things. The default
+          rest is longer, and both intervals are yours to set. The break also blocks websites, so the pause
+          happens even when a tab is more interesting than the rest.
+        </p>
+      </section>
+      <section>
+        <h2 className="text-base font-semibold">Frequently Asked Questions</h2>
+        <div className="mt-3 space-y-4">
+          <div>
+            <h3 className="text-sm font-semibold">Is Breaklock a free Pomodoro timer?</h3>
+            <p className="mt-1 text-sm leading-relaxed text-muted">
+              Yes. The timer on this site and the Chrome extension are free.
+            </p>
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold">What are the default intervals?</h3>
+            <p className="mt-1 text-sm leading-relaxed text-muted">30 minutes of work and 15 minutes of rest.</p>
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold">Can I use 25 minutes and 5 minutes?</h3>
+            <p className="mt-1 text-sm leading-relaxed text-muted">
+              Yes. Set the work and break minutes before you start. A running block keeps its current length.
+            </p>
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold">When does the website blocker turn on?</h3>
+            <p className="mt-1 text-sm leading-relaxed text-muted">
+              Only during a break, and only when the extension is installed and connected. Focus time stays
+              open.
+            </p>
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold">Can some sites stay open on a break?</h3>
+            <p className="mt-1 text-sm leading-relaxed text-muted">
+              Yes. Add up to five allowed websites. They stay available until the break ends.
+            </p>
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold">Can I stop in the middle of a break?</h3>
+            <p className="mt-1 text-sm leading-relaxed text-muted">
+              No. You can end a focus session early and choose to start the break or just stop. A break that
+              has already started runs until the end.
+            </p>
+          </div>
+        </div>
+      </section>
+    </div>
   );
 }
 
