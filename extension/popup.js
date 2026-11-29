@@ -1,6 +1,7 @@
 /* global chrome */
 import { formatRemaining } from "./cycle.js";
 import { addHostRow, commitHostEnter, removeHostRow, rowHasRemove, rowsForSaved } from "./hosts.js";
+import { APP_URL } from "./link.js";
 
 const phaseEl = document.querySelector("#phase");
 const timeEl = document.querySelector("#time");
@@ -11,6 +12,7 @@ const breakEl = document.querySelector("#break");
 const hostsEl = document.querySelector("#hosts");
 const addHostEl = document.querySelector("#add-host");
 const choiceEl = document.querySelector("#choice");
+const openAppEl = document.querySelector("#open-app");
 const steppers = ["work-dec", "work-inc", "break-dec", "break-inc"].map((id) =>
   document.querySelector(`#${id}`),
 );
@@ -136,6 +138,28 @@ toggleEl.addEventListener("click", () => {
   }
   call({ type: "enable" });
 });
+
+openAppEl.addEventListener("click", () => {
+  void openApp();
+});
+
+async function openApp() {
+  const windows = await chrome.windows.getAll({ populate: true });
+  for (const win of windows) {
+    const tab = (win.tabs || []).find((item) => item.url === APP_URL);
+    if (tab?.id == null || win.id == null) continue;
+    await chrome.windows.update(win.id, { focused: true });
+    await chrome.tabs.update(tab.id, { active: true });
+    return;
+  }
+  await chrome.windows.create({
+    url: APP_URL,
+    type: "popup",
+    width: 420,
+    height: 760,
+    focused: true,
+  });
+}
 
 document.querySelector("#take-break").addEventListener("click", () => {
   asking = false;

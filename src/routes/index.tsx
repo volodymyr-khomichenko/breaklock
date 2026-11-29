@@ -26,7 +26,7 @@ export const Route = createFileRoute("/")({
 
 const STORAGE_KEY = "breaklock";
 const CHROME_STORE_LISTED = false;
-const EXTENSION_VERSION = "1.3.5";
+const EXTENSION_VERSION = "1.3.6";
 
 type InstallPrompt = Event & {
   prompt: () => Promise<void>;
