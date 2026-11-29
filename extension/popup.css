@@ -55,6 +55,12 @@ main {
   color: #111827;
 }
 
+.time.live {
+  font-size: 84px;
+}
+
+.rows[hidden] { display: none; }
+
 .cue {
   margin: 0;
   font-size: 13px;

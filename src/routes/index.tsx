@@ -26,7 +26,7 @@ export const Route = createFileRoute("/")({
 
 const STORAGE_KEY = "breaklock";
 const CHROME_STORE_LISTED = false;
-const EXTENSION_VERSION = "1.3.6";
+const EXTENSION_VERSION = "1.3.7";
 
 function save(state: PhaseState, cue: string, restCue = "") {
   try {
@@ -296,7 +296,12 @@ function Home() {
       <p className="text-center text-xs font-bold tracking-[0.14em] text-pine uppercase">
         {locked ? "Break" : state.phase === "work" ? "Work session" : "Ready"}
       </p>
-      <p className="font-time mt-3 text-center text-6xl leading-none font-bold tabular-nums" aria-live="polite">
+      <p
+        className={`font-time mt-3 text-center leading-none font-bold tabular-nums ${
+          state.phase === "off" ? "text-6xl" : "text-8xl"
+        }`}
+        aria-live="polite"
+      >
         {time}
       </p>
       {asking && state.phase === "work" ? (
@@ -335,6 +340,8 @@ function Home() {
       )}
 
       <div className="mt-5 flex flex-col gap-1">
+        {state.phase === "off" ? (
+          <>
         <MinuteRow
           label="Work"
           value={workDraft ?? String(state.workMinutes)}
@@ -359,6 +366,8 @@ function Home() {
           onStep={(delta) => step("break", delta)}
           disabled={locked}
         />
+          </>
+        ) : null}
         <div data-hosts className="mt-3 flex flex-col gap-2 border-t border-line pt-3">
           <span id="allow-label" className="text-xs text-muted">
             Allowed websites

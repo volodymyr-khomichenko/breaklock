@@ -11,6 +11,7 @@ const workEl = document.querySelector("#work");
 const breakEl = document.querySelector("#break");
 const hostsEl = document.querySelector("#hosts");
 const addHostEl = document.querySelector("#add-host");
+const minutesEl = document.querySelector("#minutes");
 const choiceEl = document.querySelector("#choice");
 const openAppEl = document.querySelector("#open-app");
 const steppers = ["work-dec", "work-inc", "break-dec", "break-inc"].map((id) =>
@@ -99,6 +100,8 @@ function paint() {
       ? state.workMinutes * 60000
       : state.endsAt - Date.now();
   timeEl.textContent = formatRemaining(ms);
+  timeEl.classList.toggle("live", state.phase !== "off" && timeEl.textContent.length <= 5);
+  minutesEl.hidden = state.phase !== "off";
   toggleEl.textContent = state.phase === "off" ? "Start session" : locked ? "Locked" : "Stop";
   toggleEl.disabled = locked;
   toggleEl.classList.toggle("quiet", state.phase === "work");
