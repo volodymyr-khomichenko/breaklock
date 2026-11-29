@@ -35,13 +35,18 @@ test("nothing is injected while the timer is off or working", () => {
   assert.equal(sessionPlan("off", "work"), "none");
 });
 
-test("a tab that loads during a break is injected, restricted pages redirect", () => {
+test("a tab that loads during a break is injected, browser pages are left alone", () => {
   assert.equal(tabPlan("break", { status: "loading", url: "https://example.com/a" }), "inject");
   assert.equal(tabPlan("break", { status: "complete", url: "http://open.spotify.com/" }), "inject");
-  assert.equal(tabPlan("break", { status: "complete", url: "chrome://newtab" }), "redirect");
-  assert.equal(tabPlan("break", { status: "loading", url: "https://chromewebstore.google.com/detail/x" }), "redirect");
+  assert.equal(tabPlan("break", { status: "complete", url: "chrome://newtab" }), "none");
+  assert.equal(tabPlan("break", { status: "complete", url: "chrome://extensions" }), "none");
+  assert.equal(tabPlan("break", { status: "loading", url: "chrome-search://local-ntp/local-ntp.html" }), "none");
+  assert.equal(tabPlan("break", { status: "loading", url: "https://chromewebstore.google.com/detail/x" }), "none");
+  assert.equal(tabPlan("break", { status: "complete", url: "https://chrome.google.com/webstore/category/extensions" }), "none");
   assert.equal(tabPlan("break", { url: "https://example.com" }), "none");
-  assert.equal(shouldRedirect("https://chrome.google.com/webstore/category/extensions"), true);
+  assert.equal(shouldRedirect("https://chromewebstore.google.com/detail/x"), false);
+  assert.equal(shouldRedirect("chrome://newtab"), false);
+  assert.equal(shouldRedirect("about:blank"), false);
 });
 
 test("the break end releases injected tabs", () => {
@@ -76,8 +81,10 @@ test("a break already running at startup re-locks open tabs and skips allowed ho
   assert.equal(resumeTab("https://www.youtube.com/watch?v=1", running.allowHosts), "none");
   assert.equal(resumeTab("https://open.spotify.com/track/1", running.allowHosts), "none");
   assert.equal(resumeTab("https://music.youtube.com/", ["youtube.com"]), "none");
-  assert.equal(resumeTab("chrome://newtab", running.allowHosts), "redirect");
-  assert.equal(resumeTab("https://chromewebstore.google.com/detail/x", running.allowHosts), "redirect");
+  assert.equal(resumeTab("chrome://newtab", running.allowHosts), "none");
+  assert.equal(resumeTab("chrome://extensions/", running.allowHosts), "none");
+  assert.equal(resumeTab("https://chromewebstore.google.com/detail/x", running.allowHosts), "none");
+  assert.equal(resumeTab("https://chrome.google.com/webstore/detail/x", running.allowHosts), "none");
 
   const worker = readFileSync(new URL("./background.js", import.meta.url), "utf8");
   assert.match(worker, /onInstalled\.addListener\(\(\) => enqueue\(\(\) => resume\(\)\)\)/);

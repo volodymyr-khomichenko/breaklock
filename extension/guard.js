@@ -5,16 +5,29 @@ export function shouldEnsure(phase, pageHost, allowHosts) {
   return phase === "break" && !hostAllowed(pageHost, allowHosts);
 }
 
-export function shouldRedirect(url) {
+/**
+ * Browser-owned pages stay under the user's control. The extension never
+ * redirects or covers them, including the Chrome Web Store.
+ * @param {string} url
+ */
+export function isProtectedBrowserPage(url) {
   if (!url || typeof url !== "string") return false;
-  return (
-    url === "about:blank" ||
-    url.startsWith("https://chromewebstore.google.com") ||
-    url.startsWith("https://chrome.google.com/webstore") ||
-    url.startsWith("chrome://newtab") ||
-    url.startsWith("chrome://new-tab-page") ||
-    url.startsWith("chrome-search://")
-  );
+  if (/^(chrome|chrome-extension|chrome-search|chrome-untrusted|devtools|edge|brave|opera|vivaldi|arc|about|view-source):/i.test(url)) {
+    return true;
+  }
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname === "chromewebstore.google.com") return true;
+    if (parsed.hostname === "chrome.google.com" && parsed.pathname.startsWith("/webstore")) return true;
+  } catch {
+    return true;
+  }
+  return false;
+}
+
+/** Forced redirects are not used. Browser pages are left where the user put them. */
+export function shouldRedirect(_url) {
+  return false;
 }
 
 /**
@@ -24,7 +37,7 @@ export function shouldRedirect(url) {
 export function tabPlan(phase, info) {
   const url = info?.url || "";
   if (phase !== "break") return "none";
-  if (shouldRedirect(url)) return "redirect";
+  if (isProtectedBrowserPage(url)) return "none";
   if (info?.status !== "loading" && info?.status !== "complete") return "none";
   if (!url.startsWith("http://") && !url.startsWith("https://")) return "none";
   return "inject";
@@ -52,11 +65,11 @@ export function resumePlan(state, now) {
 }
 
 /**
- * Restart lock for one open tab. Allowed hosts are left alone.
+ * Restart lock for one open tab. Allowed hosts and browser pages are left alone.
  * @returns {"redirect" | "inject" | "none"}
  */
 export function resumeTab(url, allowHosts) {
-  if (shouldRedirect(url)) return "redirect";
+  if (isProtectedBrowserPage(url)) return "none";
   if (typeof url !== "string" || (!url.startsWith("http://") && !url.startsWith("https://"))) {
     return "none";
   }

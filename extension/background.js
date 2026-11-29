@@ -2,6 +2,7 @@
 import { catchUp, disable, enable, normalize, setHosts, setMinutes } from "./cycle.js";
 import { applyRotation, breakSetFor, breakSetNeedsPersist, snapshotSet } from "./break-sets.js";
 import { resumePlan, resumeTab, sessionPlan, shouldRedirect, tabPlan } from "./guard.js";
+import { APP_ORIGINS } from "./link.js";
 
 const KEYS = ["enabled", "workMinutes", "breakMinutes", "phase", "endsAt", "stopAfterBreak", "allowHosts", "allowHost"];
 const LOCK_URL = () => chrome.runtime.getURL("lock.html");
@@ -219,8 +220,22 @@ async function reinforce(allowHosts = [], skipAllowed = false) {
   );
 }
 
-function onCommand(message, _sender, sendResponse) {
+function trustedWebOrigin(sender) {
+  if (!sender || typeof sender.url !== "string") return false;
+  try {
+    const origin = new URL(sender.url).origin;
+    return APP_ORIGINS.some((pattern) => origin === pattern.replace(/\/\*$/, ""));
+  } catch {
+    return false;
+  }
+}
+
+function onCommand(message, sender, sendResponse, external = false) {
   enqueue(async () => {
+    if (external && !trustedWebOrigin(sender)) {
+      sendResponse({ error: "rejected" });
+      return;
+    }
     const current = await sync();
     if (!message || message.type === "get") {
       sendResponse(current);
@@ -248,15 +263,19 @@ function onCommand(message, _sender, sendResponse) {
       next = setMinutes(next, "break", message.breakMinutes);
       next = setHosts(next, message.allowHosts);
       sendResponse(same(current, next) ? current : await commit(current, next));
+      return;
     }
+    sendResponse(current);
   }).catch((error) => {
     sendResponse({ error: String(error) });
   });
   return true;
 }
 
-chrome.runtime.onMessage.addListener(onCommand);
-chrome.runtime.onMessageExternal.addListener(onCommand);
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => onCommand(message, sender, sendResponse, false));
+chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) =>
+  onCommand(message, sender, sendResponse, true),
+);
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === "phase" || alarm.name === "watch" || alarm.name === "badge") enqueue(() => sync());

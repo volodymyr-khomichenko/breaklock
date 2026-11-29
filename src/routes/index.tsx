@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   catchUp,
@@ -63,7 +63,7 @@ export const Route = createFileRoute("/")({
 
 const STORAGE_KEY = "breaklock";
 const CHROME_STORE_LISTED = false;
-const EXTENSION_VERSION = "1.3.11";
+const EXTENSION_VERSION = "1.3.12";
 
 function save(state: PhaseState, cue: string, restCue = "") {
   try {
@@ -584,13 +584,13 @@ function Home() {
         </p>
       </section>
       <SeoGuide />
-      <footer className="mt-10 text-sm text-muted">
-        <a
-          href="https://khomichenko.com/privacy-policy/"
-          className="underline decoration-line underline-offset-4"
-        >
+      <footer className="mt-10 flex gap-4 text-sm text-muted">
+        <Link to="/privacy" className="underline decoration-line underline-offset-4">
           Privacy policy
-        </a>
+        </Link>
+        <Link to="/support" className="underline decoration-line underline-offset-4">
+          Support
+        </Link>
       </footer>
     </main>
   );

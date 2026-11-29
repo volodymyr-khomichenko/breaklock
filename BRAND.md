@@ -92,5 +92,7 @@ Deep Work. Real Breaks.
 - SoftwareApplication structured data on the landing page only.
 - `public/sitemap.xml` lists the landing page. `public/robots.txt` points at that sitemap and does not block `/?app=1`, so Google can crawl the page and see its `noindex` tag.
 - `/?app=1` sends `noindex, nofollow` so the timer window is not a second search result.
+- Privacy policy: `https://breaklock-two.vercel.app/privacy`. Support: `https://breaklock-two.vercel.app/support`.
+- During a break the extension covers ordinary http and https websites. It does not redirect or cover the Chrome Web Store, New Tab, Chrome Search, or other browser pages.
 - Google Search Console is not verified in the repo. Add the HTML tag or DNS record from Search Console when the property token exists. Do not invent one.
 - Product images that carry meaning have a written alt. The logo files are unchanged.

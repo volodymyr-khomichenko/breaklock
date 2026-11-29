@@ -14,14 +14,14 @@ rmSync(unpacked, { force: true });
 rmSync(store, { force: true });
 
 const script = `
-import os, zipfile
+import os, json, zipfile
 root = ${JSON.stringify(join(root, "extension"))}
 skip_suffix = (".test.mjs", ".d.ts", ".map")
 files = []
 for dirpath, dirnames, names in os.walk(root):
     dirnames[:] = [d for d in dirnames if d != "__pycache__"]
     for name in names:
-        if name == ".DS_Store" or name.endswith(skip_suffix):
+        if name == ".DS_Store" or name.endswith(skip_suffix) or name.endswith(".pem"):
             continue
         full = os.path.join(dirpath, name)
         rel = os.path.relpath(full, root).replace("\\\\", "/")
@@ -32,7 +32,12 @@ with zipfile.ZipFile(${JSON.stringify(unpacked)}, "w", compression=zipfile.ZIP_D
         z.write(full, "breaklock/" + rel)
 with zipfile.ZipFile(${JSON.stringify(store)}, "w", compression=zipfile.ZIP_DEFLATED) as z:
     for full, rel in files:
-        z.write(full, rel)
+        if rel == "manifest.json":
+            data = json.loads(open(full, encoding="utf-8").read())
+            data.pop("key", None)
+            z.writestr(rel, json.dumps(data, indent=2) + "\\n")
+        else:
+            z.write(full, rel)
 print(len(files))
 `;
 
