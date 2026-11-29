@@ -515,6 +515,18 @@ test("renders the manifest with the per-app name", () => {
   assert.equal(manifest.icons[0].src, "/__grok/icon-180.png");
 });
 
+test("a longer Breaklock share title still opens the timer window", () => {
+  const manifest = JSON.parse(
+    renderWebManifest("breaklock-two.vercel.app", {
+      title: "Breaklock – Free Pomodoro & Deep Work Timer",
+    }),
+  );
+  assert.equal(manifest.name, "Breaklock");
+  assert.equal(manifest.short_name, "Breaklock");
+  assert.equal(manifest.start_url, "/?app=1");
+  assert.equal(manifest.theme_color, "#2449D8");
+});
+
 // Tripwires: the deployed-app path only works if Nitro scans server/ — an
 // accidental edit that drops serverDir or the middleware file would otherwise
 // fail silently (published apps would just render the app for ?install=1).

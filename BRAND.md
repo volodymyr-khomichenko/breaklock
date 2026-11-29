@@ -88,9 +88,9 @@ Deep Work. Real Breaks.
 
 - Unique title and meta description on the landing page.
 - Canonical URL on the landing page and on `/?app=1`.
-- Open Graph title is the brand name Breaklock. Open Graph description matches the meta description. The share image is the existing `public/og.jpg`. Twitter uses the large-image card. Do not add `og:*` or `twitter:*` tags in the page head; the site injector owns those.
+- Open Graph title is “Breaklock – Free Pomodoro & Deep Work Timer”, matching the page title. Open Graph description matches the meta description. The share image is the existing `public/og.jpg`. Twitter uses the large-image card and falls back to that Open Graph title. Do not add `og:*` or `twitter:*` tags in the page head; the site injector owns those. The installed app name stays Breaklock, and it still opens `/?app=1`.
 - SoftwareApplication structured data on the landing page only.
-- `public/sitemap.xml` lists the landing page. `public/robots.txt` points at that sitemap and disallows `?app=`.
+- `public/sitemap.xml` lists the landing page. `public/robots.txt` points at that sitemap and does not block `/?app=1`, so Google can crawl the page and see its `noindex` tag.
 - `/?app=1` sends `noindex, nofollow` so the timer window is not a second search result.
 - Google Search Console is not verified in the repo. Add the HTML tag or DNS record from Search Console when the property token exists. Do not invent one.
 - Product images that carry meaning have a written alt. The logo files are unchanged.

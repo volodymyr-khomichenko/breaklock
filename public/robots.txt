@@ -1,8 +1,4 @@
 User-agent: *
 Allow: /
 
-# The standalone timer (?app=1) is the same product as the homepage.
-# Pages also send noindex. This rule covers crawlers that honor query strings.
-Disallow: /*?app=
-
 Sitemap: https://breaklock-two.vercel.app/sitemap.xml

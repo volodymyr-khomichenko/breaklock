@@ -161,13 +161,15 @@ export function renderWebManifest(hostHeader, site = {}) {
   const fromHost = appNameFromHost(hostHeader);
   const fromSite =
     site && typeof site === "object" ? String(site.title ?? "").trim() : "";
-  const name = fromHost !== DEFAULT_APP_NAME ? fromHost : fromSite || fromHost;
+  const rawName = fromHost !== DEFAULT_APP_NAME ? fromHost : fromSite || fromHost;
+  const breaklock = rawName === "Breaklock" || rawName.startsWith("Breaklock ");
+  const name = breaklock ? "Breaklock" : rawName;
   return JSON.stringify(
     {
       name,
       short_name: name,
       id: "/",
-      start_url: name === "Breaklock" ? "/?app=1" : "/",
+      start_url: breaklock ? "/?app=1" : "/",
       scope: "/",
       display: "standalone",
       background_color: "#ffffff",
