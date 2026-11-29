@@ -1,6 +1,6 @@
 /* global chrome */
 import { catchUp, disable, enable, normalize, setHosts, setMinutes } from "./cycle.js";
-import { applyRotation, snapshotSet } from "./break-sets.js";
+import { applyRotation, breakSetFor, breakSetNeedsPersist, snapshotSet } from "./break-sets.js";
 import { resumePlan, resumeTab, sessionPlan, shouldRedirect, tabPlan } from "./guard.js";
 
 const KEYS = ["enabled", "workMinutes", "breakMinutes", "phase", "endsAt", "stopAfterBreak", "allowHosts", "allowHost"];
@@ -18,11 +18,28 @@ function enqueue(task) {
 }
 
 async function read() {
-  const raw = await chrome.storage.local.get([...KEYS, "breakRotation"]);
+  const raw = await chrome.storage.local.get([...KEYS, "breakRotation", "breakSet"]);
   const state = normalize(raw);
+  const breakRotation = raw.breakRotation && typeof raw.breakRotation === "object" ? raw.breakRotation : null;
   return {
     ...state,
-    breakRotation: raw.breakRotation && typeof raw.breakRotation === "object" ? raw.breakRotation : null,
+    breakRotation,
+    breakSet: breakSetFor(state, breakRotation, raw.breakSet),
+    storedBreakSet: raw.breakSet ?? null,
+  };
+}
+
+function publish(state) {
+  return {
+    enabled: state.enabled,
+    workMinutes: state.workMinutes,
+    breakMinutes: state.breakMinutes,
+    phase: state.phase,
+    endsAt: state.endsAt,
+    stopAfterBreak: state.stopAfterBreak,
+    allowHosts: state.allowHosts,
+    breakRotation: state.breakRotation ?? null,
+    breakSet: state.phase === "break" ? state.breakSet ?? null : null,
   };
 }
 
@@ -121,7 +138,7 @@ async function commit(prev, next) {
       chrome.notifications.clear("breaklock-phase");
     }
   }
-  return stored;
+  return publish({ ...stored, storedBreakSet: stored.breakSet });
 }
 
 async function sync() {
@@ -133,19 +150,18 @@ async function sync() {
     storedRotation.setId === rotation.setId &&
     storedRotation.breakId === rotation.breakId &&
     JSON.stringify(storedRotation.bag || []) === JSON.stringify(rotation.bag);
-  if (!same(prev, next) || !rotationSame) return commit(prev, next);
+  if (!same(prev, next) || !rotationSame || breakSetNeedsPersist(next, rotation, prev.storedBreakSet)) {
+    return commit(prev, next);
+  }
   await paint(next);
-  return next;
+  return publish(next);
 }
 
 async function resume() {
-  const prev = await read();
-  const plan = resumePlan(prev, Date.now());
-  if (plan === "transition") return sync();
-  if (plan !== "reinforce") return sync();
-  await paint(prev);
-  await reinforce(prev.allowHosts, true);
-  return prev;
+  const synced = await sync();
+  if (resumePlan(synced, Date.now()) !== "reinforce") return synced;
+  await reinforce(synced.allowHosts, true);
+  return synced;
 }
 
 function isOwn(url) {

@@ -28,7 +28,7 @@ export const Route = createFileRoute("/")({
 
 const STORAGE_KEY = "breaklock";
 const CHROME_STORE_LISTED = false;
-const EXTENSION_VERSION = "1.3.9";
+const EXTENSION_VERSION = "1.3.10";
 
 function save(state: PhaseState, cue: string, restCue = "") {
   try {
@@ -48,7 +48,6 @@ function Home() {
   const [allowDrafts, setAllowDrafts] = useState<string[] | null>(null);
   const [asking, setAsking] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [restLine, setRestLine] = useState("");
   const [breakSet, setBreakSet] = useState<BreakSet | null>(null);
   const [inWindow, setInWindow] = useState(false);
   const [link, setLink] = useState<"unknown" | "on" | "off">("unknown");
@@ -71,8 +70,12 @@ function Home() {
     const next = catchUp(normalize(remote), Date.now());
     const storedRest = typeof remote.restCue === "string" ? remote.restCue : "";
     restRef.current = next.phase === "break" ? (parseRest(storedRest) ? storedRest : pickRest("")) : "";
-    setRestLine(restRef.current);
-    setBreakSet(remote.breakSet ?? null);
+    setBreakSet((current) => {
+      if (next.phase !== "break") return null;
+      const incoming = remote.breakSet;
+      if (incoming && Array.isArray(incoming.activities) && incoming.activities.length === 3) return incoming;
+      return current;
+    });
     setState(next);
   }, []);
 
@@ -102,7 +105,6 @@ function Home() {
             const nextRest = next.phase === "break" ? (parseRest(storedRest) ? storedRest : pickRest("")) : "";
             cueRef.current = "";
             restRef.current = nextRest;
-            setRestLine(nextRest);
             setState(next);
             if (
               next.phase !== normalized.phase ||
@@ -137,7 +139,6 @@ function Home() {
               : "";
         cueRef.current = "";
         restRef.current = nextRest;
-        setRestLine(nextRest);
         save(next, "", nextRest);
         return next;
       });
@@ -265,7 +266,6 @@ function Home() {
       const next = disable(base, t, takeBreak);
       const nextRest = next.phase === "break" ? pickRest(restRef.current) : "";
       restRef.current = nextRest;
-      setRestLine(nextRest);
       remember(next, next.phase === "work" ? cueRef.current : "");
       return next;
     });

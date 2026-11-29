@@ -24,7 +24,7 @@ Aligned with the corporate system used for Page to PDF and with khomichenko.com.
 | ink | `#111827` | Primary text, break badge |
 | muted | `#526071` | Secondary text |
 | line | `#DCE1EA` | Borders |
-| accent | `#2449D8` | Buttons, links, break screen, work badge |
+| accent | `#2449D8` | Buttons, links, progress, focus label, work badge |
 
 Type is Roboto, the interface face on khomichenko.com. Countdown numbers are tabular. Corners on cards are 12px. The primary button is 4px.
 

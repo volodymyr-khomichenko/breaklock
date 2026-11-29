@@ -100,7 +100,33 @@ test("several allowed sites match, lookalikes do not", () => {
 });
 
 test("format remaining", () => {
-  assert.equal(formatRemaining(30 * 60000), "30:00");
+  assert.equal(formatRemaining(60 * 1000), "01:00");
+  assert.equal(formatRemaining(15 * 60000), "15:00");
+  assert.equal(formatRemaining(59 * 60000), "59:00");
+  assert.equal(formatRemaining(60 * 60000), "60:00");
+  assert.equal(formatRemaining(90 * 60000), "90:00");
+  assert.equal(formatRemaining(120 * 60000), "120:00");
   assert.equal(formatRemaining(0), "00:00");
-  assert.equal(formatRemaining(90 * 60000), "1:30:00");
+  assert.equal(formatRemaining(30 * 60000 + 500), "30:01");
+});
+
+test("a long sleep still lands on the real phase", () => {
+  const start = enable(normalize({ workMinutes: 1, breakMinutes: 1 }), 0);
+  const threeHours = catchUp(start, 180 * 60000);
+  assert.equal(threeHours.phase, "work");
+  assert.equal(threeHours.endsAt, 181 * 60000);
+
+  const threeDays = catchUp(start, 3 * 24 * 60 * 60000);
+  assert.equal(threeDays.phase, "work");
+  assert.equal(threeDays.endsAt, 3 * 24 * 60 * 60000 + 60000);
+
+  const started = enable(normalize({}), 0);
+  const afterNap = catchUp(started, 10 * 60 * 60000);
+  assert.ok(afterNap.endsAt > 10 * 60 * 60000);
+  assert.ok(afterNap.phase === "work" || afterNap.phase === "break");
+
+  const early = disable(enable(normalize({}), 0), 5 * 60000, true);
+  const later = catchUp(early, 5 * 60000 + 7 * 24 * 60 * 60000);
+  assert.equal(later.phase, "off");
+  assert.equal(later.enabled, false);
 });

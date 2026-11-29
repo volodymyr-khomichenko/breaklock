@@ -121,26 +121,44 @@ export function normalize(raw) {
  * @returns {PhaseState}
  */
 export function catchUp(state, now) {
-  if (!state.enabled || state.phase === "off" || state.endsAt == null) return state;
-  const next = { ...state };
-  let guard = 0;
-  while (next.endsAt != null && now >= next.endsAt && guard < 48) {
-    if (next.phase === "work") {
-      next.phase = "break";
-      next.endsAt += next.breakMinutes * 60000;
-    } else if (next.stopAfterBreak) {
-      next.enabled = false;
-      next.phase = "off";
-      next.endsAt = null;
-      next.stopAfterBreak = false;
-      break;
-    } else {
-      next.phase = "work";
-      next.endsAt += next.workMinutes * 60000;
+  if (!state.enabled || state.phase === "off" || state.endsAt == null || now < state.endsAt) return state;
+  const work = state.workMinutes * 60000;
+  const rest = state.breakMinutes * 60000;
+  if (!(work > 0) || !(rest > 0)) return state;
+
+  let phase = state.phase;
+  let endsAt = state.endsAt;
+  const stopAfter = state.stopAfterBreak === true;
+
+  const finish = () => {
+    if (phase === "work") {
+      phase = "break";
+      endsAt += rest;
+      return false;
     }
-    guard += 1;
+    if (stopAfter) {
+      phase = "off";
+      endsAt = null;
+      return true;
+    }
+    phase = "work";
+    endsAt += work;
+    return false;
+  };
+
+  const off = { ...state, enabled: false, phase: "off", endsAt: null, stopAfterBreak: false };
+  if (finish()) return off;
+  if (stopAfter) {
+    if (now >= endsAt && finish()) return off;
+    return { ...state, phase, endsAt, stopAfterBreak: phase === "break" };
   }
-  return next;
+  if (now < endsAt) return { ...state, phase, endsAt, stopAfterBreak: false };
+
+  const cycle = work + rest;
+  endsAt += Math.floor((now - endsAt) / cycle) * cycle;
+  if (now >= endsAt) finish();
+  if (endsAt != null && now >= endsAt) finish();
+  return { ...state, phase, endsAt, stopAfterBreak: false };
 }
 
 /**
@@ -200,14 +218,10 @@ export function setHosts(state, values) {
   return { ...state, allowHosts: normalizeHosts(values) };
 }
 
-/** @param {number} ms */
+/** Total minutes and seconds, shared by the popup, app, and break screen. */
 export function formatRemaining(ms) {
   const total = Math.max(0, Math.ceil(ms / 1000));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  const mm = String(m).padStart(2, "0");
-  const ss = String(s).padStart(2, "0");
-  if (h > 0) return `${h}:${mm}:${ss}`;
-  return `${mm}:${ss}`;
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }

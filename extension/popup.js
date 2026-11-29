@@ -151,6 +151,7 @@ function paint() {
 async function call(message) {
   const next = await chrome.runtime.sendMessage(message);
   if (!next || next.error) return;
+  if (state && next.phase === "break" && !next.breakSet && state.breakSet) next.breakSet = state.breakSet;
   if (state && next.phase !== state.phase) {
     dirty = false;
     asking = false;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CONTENT, applyRotation, formatBreak, progressPercent, snapshotSet, unlockLabel } from "./break-sets.js";
+import { CONTENT, applyRotation, breakSetFor, breakSetNeedsPersist, formatBreak, progressPercent, snapshotSet, unlockLabel } from "./break-sets.js";
 
 test("every break set has a slogan and three activities", () => {
   assert.equal(CONTENT.length, 20);
@@ -27,6 +27,19 @@ test("a cycle shows each set once, then the next cycle does not repeat the last"
   const paused = applyRotation(again, { phase: "work", endsAt: 9 }, () => 0);
   assert.equal(paused.setId, null);
   assert.deepEqual(paused.bag, again.bag);
+});
+
+test("a get response keeps the break set chosen for this break", () => {
+  const rotation = applyRotation(null, { phase: "break", endsAt: 50_000 }, () => 0);
+  const stored = snapshotSet(rotation.setId);
+  const again = breakSetFor({ phase: "break" }, rotation, null);
+  assert.equal(again.id, stored.id);
+  assert.equal(again.activities.length, 3);
+  assert.equal(breakSetFor({ phase: "break" }, { setId: null }, stored).id, stored.id);
+  assert.equal(breakSetFor({ phase: "work" }, rotation, stored), null);
+  assert.equal(breakSetNeedsPersist({ phase: "break" }, rotation, null), true);
+  assert.equal(breakSetNeedsPersist({ phase: "break" }, rotation, stored), false);
+  assert.equal(breakSetNeedsPersist({ phase: "break" }, rotation, { ...stored, id: stored.id + 1 }), true);
 });
 
 test("countdown, progress and unlock time follow the real break end", () => {
