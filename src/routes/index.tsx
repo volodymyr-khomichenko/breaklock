@@ -16,6 +16,8 @@ import {
   type PhaseState,
 } from "@/lib/breaklock";
 import { sendToExtension, type ExtensionState } from "@/lib/extension-link";
+import { BreakScreen } from "@/components/break-screen";
+import { applyRotation, snapshotSet, type BreakRotation, type BreakSet } from "../../extension/break-sets.js";
 
 export const Route = createFileRoute("/")({
   validateSearch: (search: Record<string, unknown>): { app?: "1" } => ({
@@ -26,7 +28,7 @@ export const Route = createFileRoute("/")({
 
 const STORAGE_KEY = "breaklock";
 const CHROME_STORE_LISTED = false;
-const EXTENSION_VERSION = "1.3.7";
+const EXTENSION_VERSION = "1.3.8";
 
 function save(state: PhaseState, cue: string, restCue = "") {
   try {
@@ -47,16 +49,29 @@ function Home() {
   const [asking, setAsking] = useState(false);
   const [copied, setCopied] = useState(false);
   const [restLine, setRestLine] = useState("");
+  const [breakSet, setBreakSet] = useState<BreakSet | null>(null);
   const [inWindow, setInWindow] = useState(false);
   const cueRef = useRef("");
   const restRef = useRef("");
   const linkedRef = useRef(false);
+  const rotationRef = useRef<BreakRotation | null>(
+    typeof window === "undefined"
+      ? null
+      : (() => {
+          try {
+            return JSON.parse(localStorage.getItem("breaklock-rotation") || "null") as BreakRotation | null;
+          } catch {
+            return null;
+          }
+        })(),
+  );
 
   const showRemote = useCallback((remote: ExtensionState) => {
     const next = catchUp(normalize(remote), Date.now());
     const storedRest = typeof remote.restCue === "string" ? remote.restCue : "";
     restRef.current = next.phase === "break" ? (parseRest(storedRest) ? storedRest : pickRest("")) : "";
     setRestLine(restRef.current);
+    setBreakSet(remote.breakSet ?? null);
     setState(next);
   }, []);
 
@@ -151,6 +166,18 @@ function Home() {
       media.removeEventListener("change", syncWindow);
     };
   }, []);
+
+  useEffect(() => {
+    if (linkedRef.current || state.phase !== "break" || state.endsAt == null) return;
+    const rotation = applyRotation(rotationRef.current, state);
+    rotationRef.current = rotation;
+    try {
+      localStorage.setItem("breaklock-rotation", JSON.stringify(rotation));
+    } catch {
+      /* private mode */
+    }
+    setBreakSet(snapshotSet(rotation.setId));
+  }, [state.phase, state.endsAt]);
 
   useEffect(() => {
     setDirty(false);
@@ -253,41 +280,8 @@ function Home() {
         : "Stop asks whether to take the break."
       : `${state.workMinutes} min of work, then ${state.breakMinutes} min with tabs closed.`;
 
-  if (locked && !allowed) {
-    const message = parseRest(restLine);
-    const themes: Record<string, string> = {
-      shore: "linear-gradient(180deg, #c5e4dc 0%, #f7f3ea 46%, #f6d7b8 100%)",
-      sage: "linear-gradient(180deg, #d7eadc 0%, #f7f3ea 46%, #e4f0df 100%)",
-      dune: "linear-gradient(180deg, #f6e6cf 0%, #f7f3ea 46%, #f6c9a2 100%)",
-      dusk: "linear-gradient(180deg, #ddd8f0 0%, #f7f3ea 46%, #f6e3ea 100%)",
-      lagoon: "linear-gradient(180deg, #c9ebe6 0%, #f7f3ea 46%, #d7f0e4 100%)",
-      dawn: "linear-gradient(180deg, #fde7cf 0%, #f7f3ea 46%, #f8d0b0 100%)",
-    };
-    return (
-      <main
-        className="flex min-h-dvh flex-col items-center justify-center overflow-hidden px-6 text-center text-[#16324a]"
-        style={{ background: themes[message?.theme || "shore"] }}
-      >
-        <p className="text-xs font-bold tracking-[0.16em] text-[#3e5668] uppercase">Break</p>
-        <p className="font-time mt-2 text-6xl leading-none font-bold tabular-nums sm:text-8xl" aria-live="polite">
-          {time}
-        </p>
-        {message ? (
-          <div className="mt-6 w-full max-w-lg rounded-2xl bg-white/80 px-5 py-4">
-            <p className="text-2xl leading-snug font-bold">{message.headline}</p>
-            <p className="mt-2 text-base leading-relaxed text-[#3e5668]">{message.description}</p>
-          </div>
-        ) : null}
-        <p className="mt-4 max-w-md text-sm leading-relaxed text-[#3e5668]">
-          Protect your focus. Break with discipline.
-        </p>
-        {state.allowHosts.length ? (
-          <p className="mt-2 max-w-md text-sm leading-relaxed text-[#3e5668]">
-            Except {state.allowHosts.join(", ")}.
-          </p>
-        ) : null}
-      </main>
-    );
+  if (locked && !allowed && state.endsAt != null && now > 0) {
+    return <BreakScreen set={breakSet} endsAt={state.endsAt} breakMinutes={state.breakMinutes} now={now} />;
   }
 
   const clean = app === "1" || inWindow;

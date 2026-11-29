@@ -4,23 +4,32 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Breaklock</title>
-    <link rel="stylesheet" href="lock.css" />
+    <link rel="stylesheet" href="break.css" />
   </head>
-  <body class="theme-shore">
-    <main>
-      <div class="sun"></div>
-      <div class="wash"></div>
-      <div class="stage">
-        <p id="phase" class="phase">Break</p>
-        <p id="time" class="time" aria-live="polite">00:00</p>
-        <div id="card" class="card" hidden>
-          <p id="headline" class="headline"></p>
-          <p id="detail" class="detail"></p>
-        </div>
-        <p id="note" class="note">Protect your focus. Break with discipline.</p>
-        <p id="except" class="except" hidden></p>
-      </div>
-    </main>
+  <body>
+    <div class="screen">
+      <header>
+        <strong class="brand"><img class="mark" src="break-icons/logo.svg" alt="" />Breaklock</strong>
+        <span class="status" id="status">BREAK IN PROGRESS</span>
+      </header>
+      <main>
+        <section class="timer">
+          <div class="eyebrow" id="eyebrow">TIME TO RECHARGE</div>
+          <div class="countdown" id="time" role="timer">00:00</div>
+          <div class="track" id="track" role="progressbar" aria-label="Break elapsed" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress"></div></div>
+          <div class="unlock" id="unlock-line">Screen unlocks at <strong id="unlock"></strong></div>
+        </section>
+        <section class="message">
+          <h1 id="slogan"></h1>
+          <p id="subtitle"></p>
+        </section>
+        <section class="ideas" id="ideas">
+          <h2>Make the most of your break</h2>
+          <div class="cards" id="cards"></div>
+        </section>
+      </main>
+      <footer>DEEP WORK. REAL BREAKS.</footer>
+    </div>
     <script type="module" src="lock.js"></script>
   </body>
 </html>

@@ -1,6 +1,6 @@
 /* global chrome */
 import { catchUp, disable, enable, normalize, setHosts, setMinutes } from "./cycle.js";
-import { parseRest, pickRest } from "./cues.js";
+import { applyRotation, snapshotSet } from "./break-sets.js";
 import { resumePlan, resumeTab, sessionPlan, shouldRedirect, tabPlan } from "./guard.js";
 
 const KEYS = ["enabled", "workMinutes", "breakMinutes", "phase", "endsAt", "stopAfterBreak", "allowHosts", "allowHost"];
@@ -18,12 +18,11 @@ function enqueue(task) {
 }
 
 async function read() {
-  const raw = await chrome.storage.local.get([...KEYS, "cue", "restCue"]);
+  const raw = await chrome.storage.local.get([...KEYS, "breakRotation"]);
   const state = normalize(raw);
   return {
     ...state,
-    cue: typeof raw.cue === "string" ? raw.cue : "",
-    restCue: typeof raw.restCue === "string" ? raw.restCue : "",
+    breakRotation: raw.breakRotation && typeof raw.breakRotation === "object" ? raw.breakRotation : null,
   };
 }
 
@@ -106,16 +105,8 @@ function notify(title, message) {
 }
 
 async function commit(prev, next) {
-  const cue = "";
-  const restCue =
-    prev.phase !== "break" && next.phase === "break"
-      ? pickRest(prev.restCue)
-      : next.phase === "break"
-        ? parseRest(prev.restCue)
-          ? prev.restCue
-          : pickRest("")
-        : "";
-  const stored = { ...next, cue, restCue };
+  const breakRotation = applyRotation(prev.breakRotation, next);
+  const stored = { ...next, breakRotation, breakSet: snapshotSet(breakRotation.setId) };
   await chrome.storage.local.set(stored);
   await paint(stored);
   const motion = sessionPlan(prev.phase, stored.phase);
@@ -136,7 +127,13 @@ async function commit(prev, next) {
 async function sync() {
   const prev = await read();
   const next = catchUp(prev, Date.now());
-  if (!same(prev, next)) return commit(prev, next);
+  const rotation = applyRotation(prev.breakRotation, next);
+  const storedRotation = prev.breakRotation || {};
+  const rotationSame =
+    storedRotation.setId === rotation.setId &&
+    storedRotation.breakId === rotation.breakId &&
+    JSON.stringify(storedRotation.bag || []) === JSON.stringify(rotation.bag);
+  if (!same(prev, next) || !rotationSame) return commit(prev, next);
   await paint(next);
   return next;
 }

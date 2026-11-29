@@ -50,7 +50,7 @@ The extension copies of the four PNG icons live in `extension/icons/` and must s
 
 - Popup is 320px: logo and wordmark, uppercase phase, large centered countdown, one line, one primary button, work and break minutes, up to five allowed sites.
 - Off state button: Start session. Phase: Work session, Break, or Ready.
-- Break lock is a real screen, not the preview image: solid `#2449D8`, white type, the word Break, a live countdown, and “Protect your focus. Break with discipline.”
+- Break lock is the Clean Focus screen: white background, the approved logo and Breaklock wordmark, “BREAK IN PROGRESS”, a large countdown, an elapsed progress bar, the local unlock time, one slogan with a supporting sentence, three non-interactive activity cards, and the footer “DEEP WORK. REAL BREAKS.” The same content set stays up for the whole break and rotates through all 20 sets before repeating.
 - The website is one column on `#F4F6FA`: the headline, the message, Add to Chrome, the live timer, then the approved product preview.
 
 ## SEO

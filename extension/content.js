@@ -11,26 +11,26 @@
   let phase = "off";
   let endsAt = null;
   let allowHosts = [];
-  let restCue = "";
-  let lockEl = null;
-  let headlineEl = null;
-  let detailEl = null;
-  let cardEl = null;
-  let exceptEl = null;
+  let breakMinutes = 15;
+  let breakSet = null;
+  let shownSetId = null;
   let host = null;
   let timeEl = null;
+  let barEl = null;
+  let trackEl = null;
+  let unlockEl = null;
+  let sloganEl = null;
+  let subtitleEl = null;
+  let cardsEl = null;
   let observer = null;
   let timers = [];
   let armed = false;
 
   function format(ms) {
     const total = Math.max(0, Math.ceil(ms / 1000));
-    const h = Math.floor(total / 3600);
-    const m = Math.floor((total % 3600) / 60);
-    const s = total % 60;
-    const mm = String(m).padStart(2, "0");
-    const ss = String(s).padStart(2, "0");
-    return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+    const minutes = Math.floor(total / 60);
+    const seconds = total % 60;
+    return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
   }
 
   function allowedHere() {
@@ -44,26 +44,49 @@
     event.stopPropagation();
   }
 
-  function parseRest(raw) {
-    if (typeof raw !== "string" || !raw.startsWith("{")) return null;
-    try {
-      const data = JSON.parse(raw);
-      const themes = ["shore", "sage", "dune", "dusk", "lagoon", "dawn"];
-      if (typeof data?.headline !== "string" || typeof data?.description !== "string") return null;
-      if (!themes.includes(data.theme)) return null;
-      return data;
-    } catch {
-      return null;
-    }
+  function progress() {
+    const duration = Math.max(1, breakMinutes * 60000);
+    if (endsAt == null) return 0;
+    const remaining = Math.min(duration, Math.max(0, endsAt - Date.now()));
+    return Math.min(100, Math.max(0, ((duration - remaining) / duration) * 100));
+  }
+
+  function unlockText() {
+    if (endsAt == null) return "";
+    const end = new Date(endsAt);
+    const now = new Date();
+    const time = `${String(end.getHours()).padStart(2, "0")}:${String(end.getMinutes()).padStart(2, "0")}`;
+    const sameDay =
+      end.getFullYear() === now.getFullYear() &&
+      end.getMonth() === now.getMonth() &&
+      end.getDate() === now.getDate();
+    if (sameDay) return time;
+    return `${new Intl.DateTimeFormat("en", { month: "short", day: "numeric" }).format(end)} ${time}`;
   }
 
   function fillCopy() {
-    const message = parseRest(restCue);
-    if (lockEl) lockEl.className = `lock theme-${message?.theme || "shore"}`;
-    if (cardEl) cardEl.hidden = !message;
-    if (headlineEl) headlineEl.textContent = message ? message.headline : "";
-    if (detailEl) detailEl.textContent = message ? message.description : "";
-    if (exceptEl) exceptEl.textContent = allowHosts.length ? `Except ${allowHosts.join(", ")}.` : "";
+    if (!sloganEl || !breakSet || shownSetId === breakSet.id) return;
+    shownSetId = breakSet.id;
+    sloganEl.textContent = breakSet.slogan || "";
+    subtitleEl.textContent = breakSet.subtitle || "";
+    cardsEl.replaceChildren();
+    for (const activity of breakSet.activities || []) {
+      const card = document.createElement("div");
+      card.className = "activity";
+      const head = document.createElement("div");
+      head.className = "activity-head";
+      const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      icon.setAttribute("viewBox", "0 0 24 24");
+      icon.setAttribute("aria-hidden", "true");
+      icon.innerHTML = typeof activity.svg === "string" ? activity.svg : "";
+      const title = document.createElement("span");
+      title.textContent = activity.title || "";
+      head.append(icon, title);
+      const copy = document.createElement("p");
+      copy.textContent = activity.description || "";
+      card.append(head, copy);
+      cardsEl.append(card);
+    }
   }
 
   function place() {
@@ -93,64 +116,56 @@
       const shadow = host.attachShadow({ mode: "closed" });
       shadow.innerHTML = `
         <style>
-          :host { all: initial; }
-          .lock {
-            --sky: #c5e4dc; --sand: #f6d7b8; --glow: rgba(255, 214, 168, 0.85);
-            --pool: rgba(162, 210, 204, 0.7); --ink: #16324a; --quiet: #3e5668;
-            position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-            box-sizing: border-box; overflow: hidden; padding: 24px; text-align: center;
-            color: var(--ink);
-            background: linear-gradient(180deg, var(--sky) 0%, #f7f3ea 46%, var(--sand) 100%);
-            font-family: Roboto, Arial, sans-serif;
-          }
-          .theme-sage { --sky: #d7eadc; --sand: #e4f0df; --glow: rgba(255, 226, 186, 0.8); --pool: rgba(176, 214, 184, 0.75); }
-          .theme-dune { --sky: #f6e6cf; --sand: #f6c9a2; --glow: rgba(255, 196, 150, 0.85); --pool: rgba(244, 214, 176, 0.7); }
-          .theme-dusk { --sky: #ddd8f0; --sand: #f6e3ea; --glow: rgba(244, 214, 228, 0.85); --pool: rgba(198, 196, 230, 0.72); }
-          .theme-lagoon { --sky: #c9ebe6; --sand: #d7f0e4; --glow: rgba(255, 228, 196, 0.75); --pool: rgba(150, 214, 206, 0.75); }
-          .theme-dawn { --sky: #fde7cf; --sand: #f8d0b0; --glow: rgba(255, 186, 150, 0.8); --pool: rgba(250, 220, 190, 0.7); }
-          .sun, .wash { position: absolute; border-radius: 50%; pointer-events: none; }
-          .sun { width: min(70vw, 520px); height: min(70vw, 520px); right: -8vw; bottom: -18vh; background: var(--glow); }
-          .wash { width: min(80vw, 640px); height: min(54vw, 420px); left: -12vw; top: -16vh; background: var(--pool); }
-          .stage { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; width: min(100%, 640px); }
-          .kicker, .time, .note, .headline, .detail, .except { margin: 0; }
-          .kicker { font-size: 13px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--quiet); }
-          .time { margin-top: 8px; color: var(--ink); font-size: clamp(56px, 14vw, 104px); font-weight: 700; letter-spacing: -0.03em; line-height: 0.95; font-variant-numeric: tabular-nums; }
-          .card { width: min(100%, 520px); margin-top: 22px; padding: 16px 18px 18px; border-radius: 18px; background: rgba(255, 255, 255, 0.82); }
-          .card[hidden] { display: none; }
-          .headline { color: var(--ink); font-size: clamp(20px, 4vw, 28px); font-weight: 700; line-height: 1.25; }
-          .detail { margin-top: 8px; color: var(--quiet); font-size: clamp(14px, 2.4vw, 16px); font-weight: 400; line-height: 1.45; }
-          .note { max-width: 520px; margin-top: 16px; color: var(--quiet); font-size: 14px; line-height: 1.4; }
-          .except { max-width: 520px; margin-top: 8px; color: var(--quiet); font-size: 13px; line-height: 1.4; }
+          :host { all: initial; display: block; }
+          :root,.screen{--paper:#fff;--mist:#F4F6FA;--ink:#111827;--muted:#526071;--line:#DCE1EA;--accent:#2449D8;font-family:Roboto,Arial,sans-serif;color:var(--ink);background:var(--paper)}*{box-sizing:border-box}body{margin:0}.screen{min-height:100svh;display:flex;flex-direction:column;padding:clamp(20px,3vw,48px)}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:22px;gap:12px}.brand{font-size:22px;letter-spacing:-.6px}.brand span{color:var(--accent)}.status,footer{font-size:11px;letter-spacing:1.6px;color:var(--muted);font-weight:500}main{width:min(100%,1000px);margin:auto;text-align:center;padding:clamp(30px,5vh,70px) 0}.eyebrow{color:var(--accent);font-size:12px;letter-spacing:3px;font-weight:700}.countdown{font-size:clamp(84px,13vw,184px);line-height:1.12;font-weight:700;letter-spacing:-.065em;font-variant-numeric:tabular-nums;white-space:nowrap;margin:10px 0 12px}.track{width:min(100%,360px);height:5px;border-radius:3px;background:var(--line);margin:auto;overflow:hidden}.track>div{height:100%;background:var(--accent);width:14.67%}.unlock{font-size:16px;color:var(--muted);margin-top:18px}.unlock strong{color:var(--ink)}.message{margin:clamp(30px,5vh,64px) 0 34px}.message h1{font-size:clamp(24px,3vw,38px);letter-spacing:-.035em;line-height:1.2;margin:0 0 12px}.message p{font-size:clamp(15px,1.6vw,19px);color:var(--muted);line-height:1.5;margin:0}.ideas{border-top:1px solid var(--line);padding-top:24px}.ideas h2{font-size:12px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);font-weight:500;margin:0 0 20px}.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.activity{background:var(--mist);border-radius:12px;padding:20px;text-align:left;min-height:104px}.activity-head{display:flex;gap:10px;align-items:center;font-size:16px;font-weight:700}.activity svg{width:24px;height:24px;flex:none;stroke:var(--accent);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.activity p{color:var(--muted);font-size:14px;line-height:1.45;margin:12px 0 0}footer{text-align:center;margin-top:12px}.preview{display:flex;gap:12px;justify-content:center;align-items:center;padding:16px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);flex-wrap:wrap}.preview button{font:inherit;background:var(--accent);color:white;border:0;border-radius:4px;padding:8px 14px;cursor:pointer}@media(max-width:600px){.cards{grid-template-columns:1fr;gap:8px}.activity{padding:14px;min-height:auto}.activity p{margin:5px 0 0 34px}.status{font-size:9px;letter-spacing:.7px}.message{margin:28px 0}.screen{padding:20px}.countdown{font-size:clamp(76px,22vw,120px)}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+
+.brand{display:flex;align-items:center;gap:10px}.brand .mark{width:28px;height:28px;display:block}.activity{pointer-events:none}
+
+          .screen { height: 100vh; overflow: auto; }
         </style>
-        <div class="lock theme-shore" id="lock">
-          <div class="sun"></div>
-          <div class="wash"></div>
-          <div class="stage">
-            <p class="kicker">Break</p>
-            <p class="time" id="time">00:00</p>
-            <div class="card" id="card" hidden>
-              <p class="headline" id="headline"></p>
-              <p class="detail" id="detail"></p>
-            </div>
-            <p class="note" id="note">Protect your focus. Break with discipline.</p>
-            <p class="except" id="except"></p>
-          </div>
+        <div class="screen">
+          <header>
+            <strong class="brand"><svg xmlns="http://www.w3.org/2000/svg" class="mark"  viewBox="0 0 100 100"><rect x="4" y="4" width="92" height="92" rx="18" fill="#2449D8"/><path d="M34 42V32A16 16 0 0 1 66 32V42" stroke="white" stroke-width="7" fill="none"/><rect x="24" y="40" width="52" height="39" rx="5" fill="white"/><path d="M44 50H34V60M56 50H66V60M34 63V69H44M66 63V69H56" stroke="#2449D8" stroke-width="4" fill="none"/><circle cx="50" cy="60" r="5" fill="#2449D8"/></svg>Breaklock</strong>
+            <span class="status">BREAK IN PROGRESS</span>
+          </header>
+          <main>
+            <section class="timer">
+              <div class="eyebrow">TIME TO RECHARGE</div>
+              <div class="countdown" id="time" role="timer">00:00</div>
+              <div class="track" id="track" role="progressbar" aria-label="Break elapsed" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress"></div></div>
+              <div class="unlock">Screen unlocks at <strong id="unlock"></strong></div>
+            </section>
+            <section class="message">
+              <h1 id="slogan"></h1>
+              <p id="subtitle"></p>
+            </section>
+            <section class="ideas">
+              <h2>Make the most of your break</h2>
+              <div class="cards" id="cards"></div>
+            </section>
+          </main>
+          <footer>DEEP WORK. REAL BREAKS.</footer>
         </div>
       `;
-      lockEl = shadow.getElementById("lock");
       timeEl = shadow.getElementById("time");
-      cardEl = shadow.getElementById("card");
-      headlineEl = shadow.getElementById("headline");
-      detailEl = shadow.getElementById("detail");
-      exceptEl = shadow.getElementById("except");
+      barEl = shadow.getElementById("progress");
+      trackEl = shadow.getElementById("track");
+      unlockEl = shadow.getElementById("unlock");
+      sloganEl = shadow.getElementById("slogan");
+      subtitleEl = shadow.getElementById("subtitle");
+      cardsEl = shadow.getElementById("cards");
       fillCopy();
       host.addEventListener("contextmenu", (event) => event.preventDefault());
-      host.addEventListener("wheel", (event) => event.preventDefault(), { passive: false });
-      host.addEventListener("touchmove", (event) => event.preventDefault(), { passive: false });
     }
     place();
     document.documentElement.style.setProperty("overflow", "hidden", "important");
-    if (timeEl && endsAt != null) timeEl.textContent = format(endsAt - Date.now());
+    if (timeEl && endsAt != null) {
+      timeEl.textContent = format(endsAt - Date.now());
+      const pct = progress();
+      if (barEl) barEl.style.width = `${pct}%`;
+      if (trackEl) trackEl.setAttribute("aria-valuenow", String(Math.round(pct)));
+      if (unlockEl) unlockEl.textContent = unlockText();
+    }
     if (document.fullscreenElement && document.exitFullscreen) {
       document.exitFullscreen().catch(() => undefined);
     }
@@ -160,11 +175,13 @@
     host?.remove();
     host = null;
     timeEl = null;
-    lockEl = null;
-    cardEl = null;
-    headlineEl = null;
-    detailEl = null;
-    exceptEl = null;
+    barEl = null;
+    trackEl = null;
+    unlockEl = null;
+    sloganEl = null;
+    subtitleEl = null;
+    cardsEl = null;
+    shownSetId = null;
     document.documentElement.style.removeProperty("overflow");
   }
 
@@ -224,15 +241,16 @@
   }
 
   function sync() {
-    chrome.storage.local.get(["phase", "endsAt", "allowHosts", "allowHost", "restCue"], (data) => {
+    chrome.storage.local.get(["phase", "endsAt", "breakMinutes", "allowHosts", "allowHost", "breakSet"], (data) => {
       phase = data.phase === "work" || data.phase === "break" ? data.phase : "off";
       endsAt = typeof data.endsAt === "number" ? data.endsAt : null;
+      breakMinutes = typeof data.breakMinutes === "number" ? data.breakMinutes : 15;
       allowHosts = Array.isArray(data.allowHosts)
         ? data.allowHosts.filter((item) => typeof item === "string")
         : typeof data.allowHost === "string" && data.allowHost
           ? [data.allowHost]
           : [];
-      restCue = typeof data.restCue === "string" ? data.restCue : "";
+      breakSet = data.breakSet && typeof data.breakSet === "object" ? data.breakSet : null;
       if (phase !== "break") {
         release();
         return;
@@ -248,7 +266,7 @@
   });
 
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && (changes.phase || changes.endsAt || changes.allowHosts || changes.allowHost || changes.restCue)) {
+    if (area === "local" && (changes.phase || changes.endsAt || changes.breakMinutes || changes.allowHosts || changes.allowHost || changes.breakSet)) {
       sync();
     }
   });

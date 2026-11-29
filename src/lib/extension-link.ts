@@ -5,6 +5,12 @@ export type ExtensionState = PhaseState & {
   cue?: string;
   rejected?: boolean;
   error?: string;
+  breakSet?: {
+    id: number;
+    slogan: string;
+    subtitle: string;
+    activities: { title: string; description: string; svg: string }[];
+  } | null;
 };
 
 type Runtime = {
