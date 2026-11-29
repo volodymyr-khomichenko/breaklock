@@ -4,48 +4,71 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Breaklock</title>
+    <link rel="stylesheet" href="ui.css" />
     <link rel="stylesheet" href="popup.css" />
   </head>
-  <body>
+  <body class="popup">
     <main>
-      <p class="brand"><img src="icons/icon32.png" width="22" height="22" alt="" />Breaklock</p>
-      <p id="phase" class="phase">Off</p>
-      <p id="time" class="time" aria-live="polite">30:00</p>
-      <button id="toggle" class="main" type="button">Start session</button>
-      <div id="choice" hidden>
-        <p class="ask">Start a break?</p>
-        <div class="choice">
-          <button id="take-break" class="main" type="button">Start break</button>
-          <button id="just-off" class="main quiet" type="button">Just stop</button>
+      <header class="brand">
+        <img src="icons/icon32.png" alt="" width="28" height="28" />
+        Breaklock
+        <div><small>Deep Work & Focus Timer</small></div>
+      </header>
+      <section id="timer" class="panel timer">
+        <p id="phase" class="phase">Ready to focus</p>
+        <p id="time" class="time">30:00</p>
+        <div id="progress" class="progress" hidden><i id="progress-bar"></i></div>
+        <p id="end" class="caption end" hidden><span id="end-label">Next break at</span> <strong id="end-time"></strong></p>
+        <h2 id="slogan" class="slogan"></h2>
+        <p id="hint" class="hint"></p>
+        <button id="toggle" class="action primary" type="button">Start session</button>
+        <div id="choice" hidden>
+          <p class="ask">Start a break?</p>
+          <div class="choice">
+            <button id="take-break" class="primary" type="button">Start break</button>
+            <button id="just-off" class="secondary" type="button">Just stop</button>
+          </div>
         </div>
-      </div>
-      <div id="minutes" class="rows">
+      </section>
+      <section id="minutes" class="panel settings">
+        <span class="label">Session settings</span>
         <div class="row">
           <span id="work-label">Work</span>
           <div class="step">
             <button id="work-dec" type="button" aria-label="Decrease work time">−</button>
             <input id="work" type="number" inputmode="numeric" min="1" max="180" value="30" aria-labelledby="work-label" />
-            <span class="unit">min</span>
+            <span>min</span>
             <button id="work-inc" type="button" aria-label="Increase work time">+</button>
           </div>
         </div>
         <div class="row">
-          <span id="break-label">Break</span>
+          <span id="break-label">Rest</span>
           <div class="step">
-            <button id="break-dec" type="button" aria-label="Decrease break time">−</button>
+            <button id="break-dec" type="button" aria-label="Decrease rest time">−</button>
             <input id="break" type="number" inputmode="numeric" min="1" max="120" value="15" aria-labelledby="break-label" />
-            <span class="unit">min</span>
-            <button id="break-inc" type="button" aria-label="Increase break time">+</button>
+            <span>min</span>
+            <button id="break-inc" type="button" aria-label="Increase rest time">+</button>
           </div>
         </div>
-      </div>
-      <div class="allow">
-        <span id="allow-label">Sites allowed on break</span>
-        <div id="hosts"></div>
-        <button id="add-host" class="add" type="button">+ Add website</button>
-      </div>
-      <p id="hint" class="hint"></p>
-      <button id="open-app" class="app" type="button">Open as app</button>
+      </section>
+      <details>
+        <summary id="host-count" class="host-count">Allowed websites (0)</summary>
+        <div class="hosts">
+          <div id="hosts"></div>
+          <button id="add-host" class="add" type="button">+ Add website</button>
+        </div>
+      </details>
+      <section id="next" class="panel next" hidden>
+        <p class="label">Next recovery block</p>
+        <strong id="next-label">15-minute break</strong>
+      </section>
+      <button id="open-app" class="open-app" type="button">
+        Open App
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M13 5h6v6M19 5l-10 10M19 13v6H5V5h6" />
+        </svg>
+      </button>
+      <footer class="footer">DEEP WORK. REAL BREAKS.</footer>
     </main>
     <script type="module" src="popup.js"></script>
   </body>

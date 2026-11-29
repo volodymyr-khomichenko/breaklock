@@ -1,5 +1,6 @@
 /* global chrome */
 import { formatRemaining } from "./cycle.js";
+import { progressPercent, unlockLabel } from "./break-sets.js";
 import { addHostRow, commitHostEnter, removeHostRow, rowHasRemove, rowsForSaved } from "./hosts.js";
 import { APP_URL } from "./link.js";
 
@@ -14,6 +15,16 @@ const addHostEl = document.querySelector("#add-host");
 const minutesEl = document.querySelector("#minutes");
 const choiceEl = document.querySelector("#choice");
 const openAppEl = document.querySelector("#open-app");
+const timerEl = document.querySelector("#timer");
+const progressEl = document.querySelector("#progress");
+const barEl = document.querySelector("#progress-bar");
+const endEl = document.querySelector("#end");
+const endLabelEl = document.querySelector("#end-label");
+const endTimeEl = document.querySelector("#end-time");
+const sloganEl = document.querySelector("#slogan");
+const hostCountEl = document.querySelector("#host-count");
+const nextEl = document.querySelector("#next");
+const nextLabelEl = document.querySelector("#next-label");
 const steppers = ["work-dec", "work-inc", "break-dec", "break-inc"].map((id) =>
   document.querySelector(`#${id}`),
 );
@@ -79,32 +90,48 @@ function renderHosts(values) {
 function hint() {
   if (!state) return "";
   if (state.phase === "break") {
-    return state.allowHosts?.length
-      ? `Closed, except ${state.allowHosts.join(", ")}.`
-      : "Tabs stay closed until the time is up.";
+    return state.breakSet?.subtitle
+      || (state.allowHosts?.length
+        ? `Closed, except ${state.allowHosts.join(", ")}.`
+        : "Tabs stay closed until the time is up.");
   }
   if (state.phase === "work") {
-    return dirty
-      ? "The new time starts with the next block."
-      : "Stop asks whether to take the break.";
+    return dirty ? "The new time starts with the next block." : "Protect your time from distractions.";
   }
-  return `${state.workMinutes} min of work, then ${state.breakMinutes} min with tabs closed.`;
+  return `${state.workMinutes} minutes of focus. ${state.breakMinutes} minutes of recovery.`;
 }
 
 function paint() {
   if (!state) return;
   const locked = state.phase === "break";
-  phaseEl.textContent = state.phase === "work" ? "Work session" : locked ? "Break" : "Ready";
+  const running = state.phase !== "off";
+  phaseEl.textContent = state.phase === "work" ? "Focus session" : locked ? "Break" : "Ready to focus";
   const ms =
     state.phase === "off" || state.endsAt == null
       ? state.workMinutes * 60000
       : state.endsAt - Date.now();
   timeEl.textContent = formatRemaining(ms);
-  timeEl.classList.toggle("live", state.phase !== "off" && timeEl.textContent.length <= 5);
-  minutesEl.hidden = state.phase !== "off";
-  toggleEl.textContent = state.phase === "off" ? "Start session" : locked ? "Locked" : "Stop";
+  timerEl.classList.toggle("live", running);
+  const duration = locked ? state.breakMinutes : state.workMinutes;
+  progressEl.hidden = !running;
+  if (running && state.endsAt != null) barEl.style.width = `${progressPercent(duration, state.endsAt, Date.now())}%`;
+  endEl.hidden = !running || state.endsAt == null;
+  endLabelEl.textContent = locked ? "Screen unlocks at" : "Next break at";
+  if (state.endsAt != null) endTimeEl.textContent = unlockLabel(state.endsAt, Date.now());
+  sloganEl.textContent =
+    state.phase === "work"
+      ? "One task. Full attention."
+      : locked
+        ? state.breakSet?.slogan || ""
+        : "Make time for deep work.";
+  minutesEl.hidden = running;
+  nextEl.hidden = state.phase !== "work";
+  nextLabelEl.textContent = `${state.breakMinutes}-minute break`;
+  hostCountEl.textContent = `Allowed websites (${state.allowHosts?.length || 0})`;
+  toggleEl.textContent = state.phase === "off" ? "Start session" : locked ? "Locked" : "Stop session";
   toggleEl.disabled = locked;
-  toggleEl.classList.toggle("quiet", state.phase === "work");
+  toggleEl.classList.toggle("primary", state.phase === "off");
+  toggleEl.classList.toggle("secondary", state.phase !== "off");
   toggleEl.hidden = asking && state.phase === "work";
   choiceEl.hidden = !(asking && state.phase === "work");
   for (const button of steppers) button.disabled = locked;

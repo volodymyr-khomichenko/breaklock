@@ -1,5 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Minus, Plus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   catchUp,
@@ -17,7 +16,8 @@ import {
 } from "@/lib/breaklock";
 import { sendToExtension, type ExtensionState } from "@/lib/extension-link";
 import { BreakScreen } from "@/components/break-screen";
-import { applyRotation, snapshotSet, type BreakRotation, type BreakSet } from "../../extension/break-sets.js";
+import { applyRotation, progressPercent, snapshotSet, unlockLabel, type BreakRotation, type BreakSet } from "../../extension/break-sets.js";
+import sessionCss from "../session.css?inline";
 
 export const Route = createFileRoute("/")({
   validateSearch: (search: Record<string, unknown>): { app?: "1" } => ({
@@ -28,7 +28,7 @@ export const Route = createFileRoute("/")({
 
 const STORAGE_KEY = "breaklock";
 const CHROME_STORE_LISTED = false;
-const EXTENSION_VERSION = "1.3.8";
+const EXTENSION_VERSION = "1.3.9";
 
 function save(state: PhaseState, cue: string, restCue = "") {
   try {
@@ -51,6 +51,7 @@ function Home() {
   const [restLine, setRestLine] = useState("");
   const [breakSet, setBreakSet] = useState<BreakSet | null>(null);
   const [inWindow, setInWindow] = useState(false);
+  const [link, setLink] = useState<"unknown" | "on" | "off">("unknown");
   const cueRef = useRef("");
   const restRef = useRef("");
   const linkedRef = useRef(false);
@@ -86,8 +87,10 @@ function Home() {
       if (gone) return;
       if (remote) {
         linkedRef.current = true;
+        setLink("on");
         showRemote(remote);
       } else {
+        setLink("off");
         try {
           const raw = localStorage.getItem(STORAGE_KEY);
           if (raw) {
@@ -140,9 +143,17 @@ function Home() {
       });
     }, 250);
     const poll = window.setInterval(() => {
-      if (!linkedRef.current) return;
       void sendToExtension({ type: "get" }).then((remote) => {
-        if (remote) showRemote(remote);
+        if (remote) {
+          linkedRef.current = true;
+          setLink("on");
+          showRemote(remote);
+          return;
+        }
+        if (linkedRef.current) {
+          linkedRef.current = false;
+          setLink("off");
+        }
       });
     }, 1000);
     return () => {
@@ -269,188 +280,188 @@ function Home() {
   const pageHost = typeof window === "undefined" ? "" : window.location.hostname;
   const hosts = allowDrafts ?? (state.allowHosts.length ? state.allowHosts : [""]);
   const allowed = locked && hostAllowed(pageHost, state.allowHosts);
-  const breakLine = state.allowHosts.length
-    ? `Protect your focus. Break with discipline. Except ${state.allowHosts.join(", ")}.`
-    : "Protect your focus. Break with discipline.";
+  const running = state.phase !== "off";
+  const slogan =
+    state.phase === "work" ? "One task. Full attention." : locked ? breakSet?.slogan || "" : "Make time for deep work.";
   const hint = locked
-    ? breakLine
+    ? breakSet?.subtitle ||
+      (state.allowHosts.length
+        ? `Closed, except ${state.allowHosts.join(", ")}.`
+        : "Tabs stay closed until the time is up.")
     : state.phase === "work"
       ? dirty
         ? "The new time starts with the next block."
-        : "Stop asks whether to take the break."
-      : `${state.workMinutes} min of work, then ${state.breakMinutes} min with tabs closed.`;
+        : "Protect your time from distractions."
+      : `${state.workMinutes} minutes of focus. ${state.breakMinutes} minutes of recovery.`;
+  const progress =
+    !running || state.endsAt == null || now === 0
+      ? 0
+      : progressPercent(locked ? state.breakMinutes : state.workMinutes, state.endsAt, now);
 
   if (locked && !allowed && state.endsAt != null && now > 0) {
     return <BreakScreen set={breakSet} endsAt={state.endsAt} breakMinutes={state.breakMinutes} now={now} />;
   }
 
   const clean = app === "1" || inWindow;
-  const timer = (
-      <section className={`${clean ? "" : "mt-8 "}rounded-xl border border-line bg-paper p-5`}>
-      <p className="text-center text-xs font-bold tracking-[0.14em] text-pine uppercase">
-        {locked ? "Break" : state.phase === "work" ? "Work session" : "Ready"}
-      </p>
-      <p
-        className={`font-time mt-3 text-center leading-none font-bold tabular-nums ${
-          state.phase === "off" ? "text-6xl" : "text-8xl"
-        }`}
-        aria-live="polite"
-      >
-        {time}
-      </p>
-      {asking && state.phase === "work" ? (
-        <div className="mt-6 flex flex-col gap-2">
-          <p className="text-base">Start a break?</p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => stop(true)}
-              className="flex h-12 flex-1 items-center justify-center rounded bg-pine text-base font-bold text-paper"
-            >
-              Start break
-            </button>
-            <button
-              type="button"
-              onClick={() => stop(false)}
-              className="flex h-12 flex-1 items-center justify-center rounded border border-line bg-paper text-base font-bold"
-            >
-              Just stop
-            </button>
+  const session = (
+    <>
+      <style>{sessionCss}</style>
+      <div className={clean ? "session-root app" : "session-root"}>
+        <header className="brand">
+          <img src="/brand/logo-mark.svg" alt="" />
+          Breaklock
+          <div>
+            <small>Deep Work & Focus Timer</small>
           </div>
-        </div>
-      ) : (
-      <button
-        type="button"
-        onClick={toggle}
-        disabled={locked}
-        className={
-          state.phase === "work"
-            ? "mt-5 flex h-11 w-full items-center justify-center rounded border border-line bg-paper text-base font-bold disabled:opacity-50"
-            : "mt-5 flex h-11 w-full items-center justify-center rounded bg-pine text-base font-bold text-paper disabled:opacity-50"
-        }
-      >
-        {state.phase === "off" ? "Start session" : locked ? "Locked" : "Stop"}
-      </button>
-      )}
-
-      <div className="mt-5 flex flex-col gap-1">
+        </header>
+        <section className={running ? "panel timer live" : "panel timer"}>
+          <p className="phase">{locked ? "Break" : state.phase === "work" ? "Focus session" : "Ready to focus"}</p>
+          <p className="time">{time}</p>
+          <div className="progress" hidden={!running}>
+            <i style={{ width: `${progress}%` }} />
+          </div>
+          <p className="caption end" hidden={!running || state.endsAt == null}>
+            {locked ? "Screen unlocks at" : "Next break at"} <strong>{state.endsAt ? unlockLabel(state.endsAt, now) : ""}</strong>
+          </p>
+          {slogan ? <h2 className="slogan">{slogan}</h2> : null}
+          <p className="hint">{hint}</p>
+          {asking && state.phase === "work" ? (
+            <div>
+              <p className="ask">Start a break?</p>
+              <div className="choice">
+                <button type="button" className="primary" onClick={() => stop(true)}>
+                  Start break
+                </button>
+                <button type="button" className="secondary" onClick={() => stop(false)}>
+                  Just stop
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={toggle}
+              disabled={locked}
+              className={state.phase === "off" ? "action primary" : "action secondary"}
+            >
+              {state.phase === "off" ? "Start session" : locked ? "Locked" : "Stop session"}
+            </button>
+          )}
+        </section>
         {state.phase === "off" ? (
-          <>
-        <MinuteRow
-          label="Work"
-          value={workDraft ?? String(state.workMinutes)}
-          min={1}
-          max={180}
-          decLabel="Decrease work time"
-          incLabel="Increase work time"
-          onDraft={setWorkDraft}
-          onCommit={(raw) => commitDraft("work", raw)}
-          onStep={(delta) => step("work", delta)}
-          disabled={locked}
-        />
-        <MinuteRow
-          label="Break"
-          value={breakDraft ?? String(state.breakMinutes)}
-          min={1}
-          max={120}
-          decLabel="Decrease break time"
-          incLabel="Increase break time"
-          onDraft={setBreakDraft}
-          onCommit={(raw) => commitDraft("break", raw)}
-          onStep={(delta) => step("break", delta)}
-          disabled={locked}
-        />
-          </>
+          <section className="panel settings">
+            <span className="label">Session settings</span>
+            <MinuteRow
+              label="Work"
+              value={workDraft ?? String(state.workMinutes)}
+              min={1}
+              max={180}
+              decLabel="Decrease work time"
+              incLabel="Increase work time"
+              onDraft={setWorkDraft}
+              onCommit={(raw) => commitDraft("work", raw)}
+              onStep={(delta) => step("work", delta)}
+              disabled={locked}
+            />
+            <MinuteRow
+              label="Rest"
+              value={breakDraft ?? String(state.breakMinutes)}
+              min={1}
+              max={120}
+              decLabel="Decrease rest time"
+              incLabel="Increase rest time"
+              onDraft={setBreakDraft}
+              onCommit={(raw) => commitDraft("break", raw)}
+              onStep={(delta) => step("break", delta)}
+              disabled={locked}
+            />
+          </section>
         ) : null}
-        <div data-hosts className="mt-3 flex flex-col gap-2 border-t border-line pt-3">
-          <span id="allow-label" className="text-xs text-muted">
-            Allowed websites
-          </span>
-          {hosts.map((value, index) => (
-            <div key={index} className="flex gap-2">
-              <input
-                aria-labelledby="allow-label"
-                placeholder="spotify.com"
-                spellCheck={false}
-                autoComplete="off"
-                disabled={locked}
-                value={value}
-                onChange={(event) => {
-                  const next = [...hosts];
-                  next[index] = event.target.value;
-                  setAllowDrafts(next);
-                }}
-                onBlur={(event) => {
-                  const root = event.currentTarget.closest("[data-hosts]");
-                  const next = event.relatedTarget;
-                  if (root && next instanceof Node && root.contains(next)) return;
-                  const current = root
-                    ? [...root.querySelectorAll("input")].map((input) => input.value)
-                    : hosts;
-                  setAllowDrafts(null);
-                  persist(setHosts(catchUp(state, Date.now()), current));
-                }}
-                className="h-10 min-w-0 flex-1 border-b border-line bg-transparent px-0 text-base disabled:opacity-50"
-              />
-              {hosts.length > 1 ? (
-                <button
-                  type="button"
-                  aria-label="Remove site"
+        <details>
+          <summary className="host-count">Allowed websites ({state.allowHosts.length})</summary>
+          <div className="hosts" data-hosts>
+            {hosts.map((value, index) => (
+              <div key={index} className="host">
+                <input
+                  aria-label={`Allowed website ${index + 1}`}
+                  placeholder="spotify.com"
+                  spellCheck={false}
+                  autoComplete="off"
                   disabled={locked}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={(event) => {
+                  value={value}
+                  onChange={(event) => {
+                    const next = [...hosts];
+                    next[index] = event.target.value;
+                    setAllowDrafts(next);
+                  }}
+                  onBlur={(event) => {
                     const root = event.currentTarget.closest("[data-hosts]");
+                    const next = event.relatedTarget;
+                    if (root && next instanceof Node && root.contains(next)) return;
                     const current = root
                       ? [...root.querySelectorAll("input")].map((input) => input.value)
                       : hosts;
-                    current.splice(index, 1);
                     setAllowDrafts(null);
                     persist(setHosts(catchUp(state, Date.now()), current));
                   }}
-                  className="grid size-11 shrink-0 place-items-center rounded-md border border-line bg-paper disabled:opacity-50"
-                >
-                  <Minus className="size-4" />
-                </button>
-              ) : null}
-            </div>
-          ))}
-          {hosts.length < MAX_HOSTS ? (
-            <button
-              type="button"
-              aria-label="Add a site"
-              disabled={locked}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={(event) => {
-                const root = event.currentTarget.closest("[data-hosts]");
-                const current = root
-                  ? [...root.querySelectorAll("input")].map((input) => input.value)
-                  : hosts;
-                setAllowDrafts([...current, ""]);
-              }}
-              className="flex h-10 items-center justify-center text-sm font-semibold text-pine disabled:opacity-50"
-            >
-              + Add website
-            </button>
-          ) : null}
-        </div>
+                />
+                {value.trim() ? (
+                  <button
+                    type="button"
+                    aria-label="Remove website"
+                    disabled={locked}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={(event) => {
+                      const root = event.currentTarget.closest("[data-hosts]");
+                      const current = root
+                        ? [...root.querySelectorAll("input")].map((input) => input.value)
+                        : hosts;
+                      current.splice(index, 1);
+                      setAllowDrafts(null);
+                      persist(setHosts(catchUp(state, Date.now()), current.length ? current : [""]));
+                    }}
+                  >
+                    ×
+                  </button>
+                ) : null}
+              </div>
+            ))}
+            {hosts.length < MAX_HOSTS ? (
+              <button
+                type="button"
+                className="add"
+                disabled={locked || hosts.some((value) => value.trim() === "")}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={(event) => {
+                  const root = event.currentTarget.closest("[data-hosts]");
+                  const current = root
+                    ? [...root.querySelectorAll("input")].map((input) => input.value)
+                    : hosts;
+                  if (current.some((value) => value.trim() === "")) return;
+                  setAllowDrafts([...current, ""]);
+                }}
+              >
+                + Add website
+              </button>
+            ) : null}
+          </div>
+        </details>
+        <section className="panel next" hidden={state.phase !== "work"}>
+          <p className="label">Next recovery block</p>
+          <strong>{state.breakMinutes}-minute break</strong>
+        </section>
+        {link === "unknown" ? null : (
+          <p className={link === "on" ? "connection" : "connection off"}>
+            {link === "on" ? "Extension connected" : "Extension not connected. Website blocking is not active."}
+          </p>
+        )}
+        <footer className="footer">DEEP WORK. REAL BREAKS.</footer>
       </div>
-      <p className="mt-4 text-center text-sm leading-relaxed text-muted">{hint}</p>
-      {clean ? (
-        <p className="mt-3 text-center text-xs leading-relaxed text-muted">
-          {linkedRef.current
-            ? "Same session as the extension."
-            : "Install the extension in this Chrome to share the session and block tabs."}
-        </p>
-      ) : null}
-      </section>
+    </>
   );
 
   if (clean) {
-    return (
-      <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center px-5 py-8">
-        {timer}
-      </main>
-    );
+    return <div className="app-page">{session}</div>;
   }
 
   return (
@@ -477,12 +488,12 @@ function Home() {
         </a>
       </div>
       <p className="mt-2 text-center text-xs leading-relaxed text-muted">
-        Open as app is inside the extension, after you install it. Version {EXTENSION_VERSION}.
+        Open App is inside the extension, after you install it. Version {EXTENSION_VERSION}.
       </p>
-      {timer}
+      <div className="mt-8">{session}</div>
       <img
         src="/brand/product-preview.png"
-        alt="Breaklock popup with Open as app, and the break screen"
+        alt="Breaklock popup, the app window, and the break screen"
         width={960}
         height={600}
         className="mt-8 w-full rounded-xl border border-line"
@@ -561,24 +572,15 @@ function MinuteRow({
   onStep: (delta: number) => void;
   disabled?: boolean;
 }) {
-  const id = label === "Work" ? "work-label" : "break-label";
   return (
-    <div className="flex items-center justify-between gap-3">
-      <span id={id} className="text-sm text-muted">
-        {label}
-      </span>
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          aria-label={decLabel}
-          onClick={() => onStep(-1)}
-          disabled={disabled}
-          className="grid size-8 place-items-center rounded border border-line bg-mist text-ink disabled:opacity-50"
-        >
-          <Minus className="size-3.5" />
+    <div className="row">
+      <span>{label}</span>
+      <div className="step">
+        <button type="button" aria-label={decLabel} onClick={() => onStep(-1)} disabled={disabled}>
+          −
         </button>
         <input
-          aria-labelledby={id}
+          aria-label={`${label} minutes`}
           inputMode="numeric"
           min={min}
           max={max}
@@ -586,17 +588,10 @@ function MinuteRow({
           disabled={disabled}
           onChange={(event) => onDraft(event.target.value)}
           onBlur={(event) => onCommit(event.target.value)}
-          className="w-10 bg-transparent text-center text-sm font-semibold tabular-nums disabled:opacity-50"
         />
-        <span className="text-sm font-semibold">min</span>
-        <button
-          type="button"
-          aria-label={incLabel}
-          onClick={() => onStep(1)}
-          disabled={disabled}
-          className="grid size-8 place-items-center rounded border border-line bg-mist text-ink disabled:opacity-50"
-        >
-          <Plus className="size-3.5" />
+        <span>min</span>
+        <button type="button" aria-label={incLabel} onClick={() => onStep(1)} disabled={disabled}>
+          +
         </button>
       </div>
     </div>
