@@ -167,7 +167,7 @@ export function renderWebManifest(hostHeader, site = {}) {
       name,
       short_name: name,
       id: "/",
-      start_url: "/",
+      start_url: name === "Breaklock" ? "/?app=1" : "/",
       scope: "/",
       display: "standalone",
       background_color: "#ffffff",

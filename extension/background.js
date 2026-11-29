@@ -206,7 +206,7 @@ async function reinforce(allowHosts = [], skipAllowed = false) {
   );
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+function onCommand(message, _sender, sendResponse) {
   enqueue(async () => {
     const current = await sync();
     if (!message || message.type === "get") {
@@ -240,7 +240,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     sendResponse({ error: String(error) });
   });
   return true;
-});
+}
+
+chrome.runtime.onMessage.addListener(onCommand);
+chrome.runtime.onMessageExternal.addListener(onCommand);
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === "phase" || alarm.name === "watch" || alarm.name === "badge") enqueue(() => sync());

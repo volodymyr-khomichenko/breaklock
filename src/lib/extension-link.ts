@@ -1,0 +1,29 @@
+import { EXTENSION_ID, type PhaseState } from "@/lib/breaklock";
+
+export type ExtensionState = PhaseState & {
+  restCue?: string;
+  cue?: string;
+  rejected?: boolean;
+  error?: string;
+};
+
+type Runtime = {
+  sendMessage: (extensionId: string, message: unknown, callback: (response: unknown) => void) => void;
+  lastError?: { message?: string };
+};
+
+export function sendToExtension(message: unknown): Promise<ExtensionState | null> {
+  const runtime = (globalThis as { chrome?: { runtime?: Runtime } }).chrome?.runtime;
+  if (!runtime?.sendMessage) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      runtime.sendMessage(EXTENSION_ID, message, (response) => {
+        const body = response as ExtensionState | undefined;
+        if (runtime.lastError || !body || body.error) resolve(null);
+        else resolve(body);
+      });
+    } catch {
+      resolve(null);
+    }
+  });
+}

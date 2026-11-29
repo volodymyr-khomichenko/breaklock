@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Minus, Plus } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   catchUp,
   disable,
@@ -15,12 +15,18 @@ import {
   setMinutes,
   type PhaseState,
 } from "@/lib/breaklock";
+import { sendToExtension, type ExtensionState } from "@/lib/extension-link";
 
-export const Route = createFileRoute("/")({ component: Home });
+export const Route = createFileRoute("/")({
+  validateSearch: (search: Record<string, unknown>): { app?: "1" } => ({
+    app: search.app === "1" || search.app === 1 ? "1" : undefined,
+  }),
+  component: Home,
+});
 
 const STORAGE_KEY = "breaklock";
 const CHROME_STORE_LISTED = false;
-const EXTENSION_VERSION = "1.3.4";
+const EXTENSION_VERSION = "1.3.5";
 
 type InstallPrompt = Event & {
   prompt: () => Promise<void>;
@@ -36,6 +42,7 @@ function save(state: PhaseState, cue: string, restCue = "") {
 }
 
 function Home() {
+  const { app } = Route.useSearch();
   const [state, setState] = useState<PhaseState>(() => normalize(undefined));
   const [now, setNow] = useState(0);
   const [dirty, setDirty] = useState(false);
@@ -50,6 +57,15 @@ function Home() {
   const [windowHint, setWindowHint] = useState("");
   const cueRef = useRef("");
   const restRef = useRef("");
+  const linkedRef = useRef(false);
+
+  const showRemote = useCallback((remote: ExtensionState) => {
+    const next = catchUp(normalize(remote), Date.now());
+    const storedRest = typeof remote.restCue === "string" ? remote.restCue : "";
+    restRef.current = next.phase === "break" ? (parseRest(storedRest) ? storedRest : pickRest("")) : "";
+    setRestLine(restRef.current);
+    setState(next);
+  }, []);
 
   function remember(state: PhaseState, nextCue: string) {
     cueRef.current = nextCue;
@@ -57,60 +73,76 @@ function Home() {
   }
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as PhaseState & { cue?: unknown; restCue?: unknown };
-        const normalized = normalize(parsed);
-        const next = catchUp(normalized, Date.now());
-        const storedCue = typeof parsed.cue === "string" ? parsed.cue : "";
-        const storedRest = typeof parsed.restCue === "string" ? parsed.restCue : "";
-        const nextCue = "";
-        const nextRest = next.phase === "break" ? (parseRest(storedRest) ? storedRest : pickRest("")) : "";
-        cueRef.current = nextCue;
-        restRef.current = nextRest;
-        setRestLine(nextRest);
-        setState(next);
-        if (
-          next.phase !== normalized.phase ||
-          next.endsAt !== normalized.endsAt ||
-          next.enabled !== normalized.enabled ||
-          nextCue !== storedCue ||
-          nextRest !== storedRest
-        ) {
-          save(next, nextCue, nextRest);
+    let gone = false;
+    void sendToExtension({ type: "get" }).then((remote) => {
+      if (gone) return;
+      if (remote) {
+        linkedRef.current = true;
+        showRemote(remote);
+      } else {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw) as PhaseState & { cue?: unknown; restCue?: unknown };
+            const normalized = normalize(parsed);
+            const next = catchUp(normalized, Date.now());
+            const storedCue = typeof parsed.cue === "string" ? parsed.cue : "";
+            const storedRest = typeof parsed.restCue === "string" ? parsed.restCue : "";
+            const nextRest = next.phase === "break" ? (parseRest(storedRest) ? storedRest : pickRest("")) : "";
+            cueRef.current = "";
+            restRef.current = nextRest;
+            setRestLine(nextRest);
+            setState(next);
+            if (
+              next.phase !== normalized.phase ||
+              next.endsAt !== normalized.endsAt ||
+              next.enabled !== normalized.enabled ||
+              storedCue !== "" ||
+              nextRest !== storedRest
+            ) {
+              save(next, "", nextRest);
+            }
+          }
+        } catch {
+          /* keep defaults */
         }
       }
-    } catch {
-      /* keep defaults */
-    }
-    setNow(Date.now());
-    const id = window.setInterval(() => {
+      setNow(Date.now());
+    });
+    const tick = window.setInterval(() => {
       const t = Date.now();
       setNow(t);
       setState((prev) => {
         const next = catchUp(prev, t);
-        if (next.phase !== prev.phase || next.endsAt !== prev.endsAt) {
-          const nextCue = "";
-          const nextRest =
-            prev.phase !== "break" && next.phase === "break"
-              ? pickRest(restRef.current)
-              : next.phase === "break"
-                ? parseRest(restRef.current)
-                  ? restRef.current
-                  : pickRest("")
-                : "";
-          cueRef.current = nextCue;
-          restRef.current = nextRest;
-          setRestLine(nextRest);
-          save(next, nextCue, nextRest);
-          return next;
-        }
-        return prev;
+        if (next.phase === prev.phase && next.endsAt === prev.endsAt) return prev;
+        if (linkedRef.current) return next;
+        const nextRest =
+          prev.phase !== "break" && next.phase === "break"
+            ? pickRest(restRef.current)
+            : next.phase === "break"
+              ? parseRest(restRef.current)
+                ? restRef.current
+                : pickRest("")
+              : "";
+        cueRef.current = "";
+        restRef.current = nextRest;
+        setRestLine(nextRest);
+        save(next, "", nextRest);
+        return next;
       });
     }, 250);
-    return () => window.clearInterval(id);
-  }, []);
+    const poll = window.setInterval(() => {
+      if (!linkedRef.current) return;
+      void sendToExtension({ type: "get" }).then((remote) => {
+        if (remote) showRemote(remote);
+      });
+    }, 1000);
+    return () => {
+      gone = true;
+      window.clearInterval(tick);
+      window.clearInterval(poll);
+    };
+  }, [showRemote]);
 
   useEffect(() => {
     const media = window.matchMedia("(display-mode: standalone)");
@@ -144,16 +176,29 @@ function Home() {
     setAsking(false);
   }, [state.phase]);
 
+  function sendSettings(next: PhaseState) {
+    void sendToExtension({
+      type: "settings",
+      workMinutes: next.workMinutes,
+      breakMinutes: next.breakMinutes,
+      allowHosts: next.allowHosts,
+    }).then((remote) => {
+      if (remote) showRemote(remote);
+    });
+  }
+
+  function persist(next: PhaseState) {
+    setState(next);
+    if (linkedRef.current) sendSettings(next);
+    else save(next, cueRef.current, restRef.current);
+  }
+
   function step(kind: "work" | "break", delta: number) {
     if (state.phase === "break") return;
     if (kind === "work") setWorkDraft(null);
     else setBreakDraft(null);
-    setState((prev) => {
-      const current = kind === "work" ? prev.workMinutes : prev.breakMinutes;
-      const next = setMinutes(catchUp(prev, Date.now()), kind, current + delta);
-      save(next, cueRef.current, restRef.current);
-      return next;
-    });
+    const current = kind === "work" ? state.workMinutes : state.breakMinutes;
+    persist(setMinutes(catchUp(state, Date.now()), kind, current + delta));
     if (state.phase === "work") setDirty(true);
   }
 
@@ -161,17 +206,19 @@ function Home() {
     if (kind === "work") setWorkDraft(null);
     else setBreakDraft(null);
     if (raw.trim() === "") return;
-    setState((prev) => {
-      const next = setMinutes(catchUp(prev, Date.now()), kind, raw);
-      save(next, cueRef.current, restRef.current);
-      return next;
-    });
+    persist(setMinutes(catchUp(state, Date.now()), kind, raw));
     if (state.phase === "work") setDirty(true);
   }
 
   function toggle() {
     if (state.phase === "work") {
       setAsking(true);
+      return;
+    }
+    if (linkedRef.current) {
+      void sendToExtension({ type: "enable" }).then((remote) => {
+        if (remote) showRemote(remote);
+      });
       return;
     }
     setState((prev) => {
@@ -193,7 +240,11 @@ function Home() {
       if (choice.outcome === "accepted") setInWindow(true);
       return;
     }
-    const opened = window.open(window.location.origin + "/", "breaklock-window", "popup=yes,width=440,height=820");
+    const opened = window.open(
+      `${window.location.origin}/?app=1`,
+      "breaklock-window",
+      "popup=yes,width=440,height=820",
+    );
     if (!opened) {
       setWindowHint("Allow pop-ups, or install the page from the browser menu.");
     }
@@ -201,6 +252,12 @@ function Home() {
 
   function stop(takeBreak: boolean) {
     setAsking(false);
+    if (linkedRef.current) {
+      void sendToExtension({ type: "disable", takeBreak }).then((remote) => {
+        if (remote) showRemote(remote);
+      });
+      return;
+    }
     setState((prev) => {
       const t = Date.now();
       const base = catchUp(prev, t);
@@ -271,48 +328,9 @@ function Home() {
     );
   }
 
-  return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col px-5 py-10">
-      <header className="flex items-center gap-3">
-        <img src="/brand/logo-mark.svg" alt="" width={36} height={36} className="size-9" />
-        <div>
-          <p className="text-base font-bold leading-tight">Breaklock</p>
-          <p className="text-xs text-muted">Deep Work & Focus Timer</p>
-        </div>
-      </header>
-      <h1 className="mt-8 text-4xl font-semibold leading-tight tracking-tight">Deep Work. Real Breaks.</h1>
-      <p className="mt-3 text-base text-ink">Protect your focus. Break with discipline.</p>
-      <p className="mt-3 text-sm leading-relaxed text-muted">
-        A professional focus timer for deep work, with mandatory breaks and website blocking during rest.
-      </p>
-      <div className="mt-6 flex flex-col gap-2">
-        {inWindow ? (
-          <p className="flex h-12 items-center justify-center rounded bg-pine text-base font-bold text-paper">
-            This window is the app
-          </p>
-        ) : (
-          <button
-            type="button"
-            onClick={() => void useWindow()}
-            className="flex h-12 items-center justify-center rounded bg-pine text-base font-bold text-paper"
-          >
-            Use in a window
-          </button>
-        )}
-        <a
-          href="breaklock.zip"
-          download="breaklock.zip"
-          className="flex h-12 items-center justify-center rounded border border-line bg-paper text-base font-bold"
-        >
-          {CHROME_STORE_LISTED ? "Add to Chrome" : "Download the extension"}
-        </a>
-      </div>
-      <p className="mt-2 text-center text-xs leading-relaxed text-muted">
-        The window is the timer on this computer. The extension is what blocks tabs. Version {EXTENSION_VERSION}.
-      </p>
-      {windowHint ? <p className="mt-1 text-center text-xs text-muted">{windowHint}</p> : null}
-
-      <section className="mt-8 rounded-xl border border-line bg-paper p-5">
+  const clean = app === "1" || inWindow;
+  const timer = (
+      <section className={`${clean ? "" : "mt-8 "}rounded-xl border border-line bg-paper p-5`}>
       <p className="text-center text-xs font-bold tracking-[0.14em] text-pine uppercase">
         {locked ? "Break" : state.phase === "work" ? "Work session" : "Ready"}
       </p>
@@ -405,11 +423,7 @@ function Home() {
                     ? [...root.querySelectorAll("input")].map((input) => input.value)
                     : hosts;
                   setAllowDrafts(null);
-                  setState((prev) => {
-                    const saved = setHosts(catchUp(prev, Date.now()), current);
-                    save(saved, cueRef.current, restRef.current);
-                    return saved;
-                  });
+                  persist(setHosts(catchUp(state, Date.now()), current));
                 }}
                 className="h-10 min-w-0 flex-1 border-b border-line bg-transparent px-0 text-base disabled:opacity-50"
               />
@@ -426,11 +440,7 @@ function Home() {
                       : hosts;
                     current.splice(index, 1);
                     setAllowDrafts(null);
-                    setState((prev) => {
-                      const saved = setHosts(catchUp(prev, Date.now()), current);
-                      save(saved, cueRef.current, restRef.current);
-                      return saved;
-                    });
+                    persist(setHosts(catchUp(state, Date.now()), current));
                   }}
                   className="grid size-11 shrink-0 place-items-center rounded-md border border-line bg-paper disabled:opacity-50"
                 >
@@ -460,8 +470,59 @@ function Home() {
         </div>
       </div>
       <p className="mt-4 text-center text-sm leading-relaxed text-muted">{hint}</p>
+      {clean ? (
+        <p className="mt-3 text-center text-xs leading-relaxed text-muted">
+          {linkedRef.current
+            ? "Same session as the extension."
+            : "Install the extension in this Chrome to share the session and block tabs."}
+        </p>
+      ) : null}
       </section>
+  );
 
+  if (clean) {
+    return (
+      <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center px-5 py-8">
+        {timer}
+      </main>
+    );
+  }
+
+  return (
+    <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col px-5 py-10">
+      <header className="flex items-center gap-3">
+        <img src="/brand/logo-mark.svg" alt="" width={36} height={36} className="size-9" />
+        <div>
+          <p className="text-base font-bold leading-tight">Breaklock</p>
+          <p className="text-xs text-muted">Deep Work & Focus Timer</p>
+        </div>
+      </header>
+      <h1 className="mt-8 text-4xl font-semibold leading-tight tracking-tight">Deep Work. Real Breaks.</h1>
+      <p className="mt-3 text-base text-ink">Protect your focus. Break with discipline.</p>
+      <p className="mt-3 text-sm leading-relaxed text-muted">
+        A professional focus timer for deep work, with mandatory breaks and website blocking during rest.
+      </p>
+      <div className="mt-6 flex flex-col gap-2">
+        <button
+          type="button"
+          onClick={() => void useWindow()}
+          className="flex h-12 items-center justify-center rounded bg-pine text-base font-bold text-paper"
+        >
+          Use in a window
+        </button>
+        <a
+          href="breaklock.zip"
+          download="breaklock.zip"
+          className="flex h-12 items-center justify-center rounded border border-line bg-paper text-base font-bold"
+        >
+          {CHROME_STORE_LISTED ? "Add to Chrome" : "Download the extension"}
+        </a>
+      </div>
+      <p className="mt-2 text-center text-xs leading-relaxed text-muted">
+        The window is only the timer. It follows the extension session. Version {EXTENSION_VERSION}.
+      </p>
+      {windowHint ? <p className="mt-1 text-center text-xs text-muted">{windowHint}</p> : null}
+      {timer}
       <img
         src="/brand/product-preview.png"
         alt="Breaklock popup and the blue break screen"
@@ -469,7 +530,6 @@ function Home() {
         height={600}
         className="mt-8 w-full rounded-xl border border-line"
       />
-
       <section className="mt-10">
         <h2 className="text-base font-semibold">Install</h2>
         <p className="mt-2 text-sm leading-relaxed text-muted">

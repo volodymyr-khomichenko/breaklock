@@ -11,3 +11,4 @@ export {
 } from "../../extension/cycle.js";
 export type { PhaseState } from "../../extension/cycle.js";
 export { parseRest, pickRest } from "../../extension/cues.js";
+export { EXTENSION_ID } from "../../extension/link.js";
