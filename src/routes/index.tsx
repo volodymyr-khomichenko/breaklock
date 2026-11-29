@@ -28,11 +28,6 @@ const STORAGE_KEY = "breaklock";
 const CHROME_STORE_LISTED = false;
 const EXTENSION_VERSION = "1.3.6";
 
-type InstallPrompt = Event & {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
-};
-
 function save(state: PhaseState, cue: string, restCue = "") {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, cue, restCue }));
@@ -52,9 +47,7 @@ function Home() {
   const [asking, setAsking] = useState(false);
   const [copied, setCopied] = useState(false);
   const [restLine, setRestLine] = useState("");
-  const [installEvent, setInstallEvent] = useState<InstallPrompt | null>(null);
   const [inWindow, setInWindow] = useState(false);
-  const [windowHint, setWindowHint] = useState("");
   const cueRef = useRef("");
   const restRef = useRef("");
   const linkedRef = useRef(false);
@@ -151,23 +144,11 @@ function Home() {
     };
     syncWindow();
     media.addEventListener("change", syncWindow);
-    const onPrompt = (event: Event) => {
-      event.preventDefault();
-      setInstallEvent(event as InstallPrompt);
-    };
-    const onInstalled = () => {
-      setInstallEvent(null);
-      setInWindow(true);
-    };
-    window.addEventListener("beforeinstallprompt", onPrompt);
-    window.addEventListener("appinstalled", onInstalled);
     if (import.meta.env.PROD && "serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
     }
     return () => {
       media.removeEventListener("change", syncWindow);
-      window.removeEventListener("beforeinstallprompt", onPrompt);
-      window.removeEventListener("appinstalled", onInstalled);
     };
   }, []);
 
@@ -229,25 +210,6 @@ function Home() {
       remember(next, "");
       return next;
     });
-  }
-
-  async function useWindow() {
-    setWindowHint("");
-    if (installEvent) {
-      await installEvent.prompt();
-      const choice = await installEvent.userChoice;
-      setInstallEvent(null);
-      if (choice.outcome === "accepted") setInWindow(true);
-      return;
-    }
-    const opened = window.open(
-      `${window.location.origin}/?app=1`,
-      "breaklock-window",
-      "popup=yes,width=440,height=820",
-    );
-    if (!opened) {
-      setWindowHint("Allow pop-ups, or install the page from the browser menu.");
-    }
   }
 
   function stop(takeBreak: boolean) {
@@ -502,30 +464,22 @@ function Home() {
       <p className="mt-3 text-sm leading-relaxed text-muted">
         A professional focus timer for deep work, with mandatory breaks and website blocking during rest.
       </p>
-      <div className="mt-6 flex flex-col gap-2">
-        <button
-          type="button"
-          onClick={() => void useWindow()}
-          className="flex h-12 items-center justify-center rounded bg-pine text-base font-bold text-paper"
-        >
-          Use in a window
-        </button>
+      <div className="mt-6">
         <a
           href="breaklock.zip"
           download="breaklock.zip"
-          className="flex h-12 items-center justify-center rounded border border-line bg-paper text-base font-bold"
+          className="flex h-12 items-center justify-center rounded bg-pine text-base font-bold text-paper"
         >
           {CHROME_STORE_LISTED ? "Add to Chrome" : "Download the extension"}
         </a>
       </div>
       <p className="mt-2 text-center text-xs leading-relaxed text-muted">
-        The window is only the timer. It follows the extension session. Version {EXTENSION_VERSION}.
+        Open as app is inside the extension, after you install it. Version {EXTENSION_VERSION}.
       </p>
-      {windowHint ? <p className="mt-1 text-center text-xs text-muted">{windowHint}</p> : null}
       {timer}
       <img
         src="/brand/product-preview.png"
-        alt="Breaklock popup and the blue break screen"
+        alt="Breaklock popup with Open as app, and the break screen"
         width={960}
         height={600}
         className="mt-8 w-full rounded-xl border border-line"
