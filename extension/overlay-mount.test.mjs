@@ -68,6 +68,11 @@ async function fixture(t, url) {
       await page.goto(url);
       await page.bringToFront();
     },
+    async open() {
+      const tab = await context.newPage();
+      await tab.goto(url);
+      return tab;
+    },
     async start(allowHosts = []) {
       // Drive the real service worker from an expired focus block, like the phase alarm.
       await worker.evaluate((hosts) => chrome.storage.local.set({
@@ -96,13 +101,15 @@ async function fixture(t, url) {
 // Content-script-only mode for Chromium installations where managed policy bars
 // unpacked extensions. The normal fixture exercises the actual MV3 service worker.
 async function createDomFixture(context, url) {
+  let storage = {};
+  await context.exposeBinding("breaklockFixtureRead", () => storage);
   const page = await context.newPage();
   const [policy, content] = await Promise.all(
     ["overlay-policy.js", "content.js"].map((name) => readFile(new URL(name, import.meta.url), "utf8")),
   );
-  await page.addInitScript({ content: `
+  await context.addInitScript({ content: `
     (() => {
-      let state = {};
+      if (!/^https?:$/.test(location.protocol)) return;
       const listeners = [];
       Object.defineProperties(chrome, {
         runtime: { value: {
@@ -110,20 +117,22 @@ async function createDomFixture(context, url) {
           onMessage: { addListener() {} },
         } },
         storage: { value: {
-          local: { get(_keys, callback) { callback(state); } },
+          local: { get(_keys, callback) { globalThis.breaklockFixtureRead().then(callback); } },
           onChanged: { addListener(callback) { listeners.push(callback); } },
         } },
       });
       globalThis.breaklockFixtureState = (next) => {
-        state = { ...state, ...next };
         for (const listener of listeners) listener(next, "local");
       };
+      ${policy}
+      ${content}
     })();
-    ${policy}
-    ${content}
   ` });
   async function update(next) {
-    await Promise.all(page.frames().map((frame) => frame.evaluate((state) => {
+    storage = { ...storage, ...next };
+    const frames = context.pages().flatMap((tab) => tab.frames())
+      .filter((frame) => /^https?:/.test(frame.url()));
+    await Promise.all(frames.map((frame) => frame.evaluate((state) => {
       globalThis.breaklockFixtureState(state);
     }, next)));
   }
@@ -132,6 +141,11 @@ async function createDomFixture(context, url) {
     async load() {
       await page.goto(url);
       await page.bringToFront();
+    },
+    async open() {
+      const tab = await context.newPage();
+      await tab.goto(url);
+      return tab;
     },
     async start(allowHosts = []) {
       await update({
@@ -270,7 +284,7 @@ test("nested modal and light-dismiss popover forms keep their data, focus and li
   assert.equal(await page.locator("#late").evaluate((el) => el.matches(":modal")), true);
 });
 
-test("separately mounted linked popovers keep their native click target", testOptions, async (t) => {
+test("native outside clicks preserve separately mounted linked popover drafts during breaks", testOptions, async (t) => {
   const url = await serve(t, () => `<!doctype html>
     <div id="child" popover="auto"><form><input value="draft" id="note"></form></div>
     <div id="parent" popover="auto"><button id="source">Open</button></div>
@@ -298,11 +312,69 @@ test("separately mounted linked popovers keep their native click target", testOp
   await start();
   await page.locator(cover).waitFor();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  assert.equal(await child.evaluate((el) => el.matches(":popover-open")), true);
+  await page.mouse.click(5, 5);
+  assert.equal(await child.evaluate((el) => el.matches(":popover-open")), true);
+  assert.equal(await parent.evaluate((el) => el.matches(":popover-open")), true);
+  assert.equal(await page.locator("#note").inputValue(), "unsaved");
   await stop();
   assert.equal(await child.evaluate((el) => el.matches(":popover-open")), true);
   assert.equal(await parent.evaluate((el) => el.matches(":popover-open")), true);
   assert.equal(await page.locator("#note").inputValue(), "unsaved");
   assert.deepEqual(await page.evaluate(() => [window.resets, window.hits]), [0, 0]);
+  // Before unlock an outside click was harmless. Afterwards the same click
+  // must use the site's normal native dismissal and reset behavior.
+  await page.mouse.click(5, 5);
+  await page.waitForFunction(() => window.resets === 1);
+  assert.equal(await child.evaluate((el) => el.matches(":popover-open")), false);
+  assert.equal(await page.locator("#note").inputValue(), "draft");
+});
+
+test("early Enter handlers and implicit form submission are blocked in existing and new tabs", testOptions, async (t) => {
+  const url = await serve(t, () => `<!doctype html>
+    <form id="form"><input id="note" value="unsaved" autofocus><button id="submit">Submit</button></form>
+    <script>
+      window.activity = { early: 0, submitted: 0 };
+      window.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && !event.shiftKey) {
+          window.activity.early += 1;
+          form.requestSubmit();
+          event.preventDefault();
+        }
+      }, true);
+      form.onsubmit = (event) => { event.preventDefault(); window.activity.submitted += 1; };
+    </script>`);
+  const { page, load, open, start, stop } = await fixture(t, url);
+  const activity = (tab) => tab.evaluate(() => window.activity);
+  const pressEnter = async (tab) => {
+    await tab.bringToFront();
+    await tab.locator("#note").focus();
+    await tab.keyboard.press("Enter");
+    await tab.keyboard.press("Shift+Enter");
+  };
+  await load();
+  await pressEnter(page);
+  assert.deepEqual(await activity(page), { early: 1, submitted: 2 });
+  for (let cycle = 0; cycle < 2; cycle += 1) {
+    await start();
+    await page.locator(cover).waitFor();
+    const newTab = await open();
+    await newTab.locator(cover).waitFor();
+    await pressEnter(page);
+    await pressEnter(newTab);
+    assert.deepEqual(await activity(page), { early: cycle + 1, submitted: cycle + 2 });
+    assert.deepEqual(await activity(newTab), { early: 0, submitted: 0 });
+    await stop();
+    await newTab.locator(cover).waitFor({ state: "detached" });
+    await newTab.locator("#submit").click();
+    await pressEnter(newTab);
+    assert.deepEqual(await activity(newTab), { early: 1, submitted: 3 });
+    await newTab.close();
+    await page.bringToFront();
+    await page.locator("#note").focus();
+    await page.keyboard.press("Enter");
+  }
+  assert.deepEqual(await activity(page), { early: 3, submitted: 4 });
 });
 
 test("a modal opened during a break stays open and covered", testOptions, async (t) => {
@@ -366,11 +438,17 @@ test("a fullscreen document remains covered and usable after the break", testOpt
   assert.equal(await page.evaluate(() => window.hits), 1);
 });
 
-const frameMarkup = `<!doctype html><input id="draft" value="iframe draft"><button id="hit">Click</button>
+const frameMarkup = `<!doctype html><form id="frameForm"><input id="draft" value="iframe draft">
+  <button type="submit">Submit</button></form><button id="hit">Click</button>
   <script>window.hits = 0; window.keys = 0; window.blurs = 0;
     hit.onclick = () => { window.hits += 1; };
     draft.onkeydown = () => { window.keys += 1; };
     draft.onblur = () => { window.blurs += 1; };
+    window.submissions = 0;
+    frameForm.onsubmit = (event) => { event.preventDefault(); window.submissions += 1; };
+    window.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") { event.preventDefault(); frameForm.requestSubmit(); }
+    }, true);
   </script>`;
 
 for (const kind of ["same-origin", "cross-origin"]) {
@@ -391,17 +469,20 @@ for (const kind of ["same-origin", "cross-origin"]) {
     await page.keyboard.press("End");
     await page.keyboard.type("X");
     await page.keyboard.insertText("Y");
+    await page.keyboard.press("Enter");
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     const state = () => draft.evaluate((el) => ({
       value: el.value, focused: document.activeElement === el,
-      hits: window.hits, keys: window.keys, blurs: window.blurs,
+      hits: window.hits, keys: window.keys, blurs: window.blurs, submissions: window.submissions,
     }));
-    assert.deepEqual(await state(), { value: "iframe draft", focused: true, hits: 0, keys: 0, blurs: 0 });
+    assert.deepEqual(await state(), { value: "iframe draft", focused: true, hits: 0, keys: 0, blurs: 0, submissions: 0 });
     await shorten();
     await page.locator(cover).waitFor({ state: "detached" });
     await page.keyboard.press("End");
     await page.keyboard.type("Z");
     assert.equal(await draft.inputValue(), "iframe draftZ");
+    await page.keyboard.press("Enter");
+    assert.equal((await state()).submissions, 1);
     await button.click();
     assert.equal((await state()).hits, 1);
   });

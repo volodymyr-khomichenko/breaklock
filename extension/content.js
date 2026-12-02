@@ -10,9 +10,12 @@
 
   const HOST_ID = "breaklock-lock-host";
   const topFrame = window === window.top;
-  const INPUT_EVENTS = [
-    "keydown", "keypress", "keyup", "beforeinput", "compositionstart", "paste", "cut", "drop", "dragstart",
-    "pointerdown", "pointerup", "mousedown", "mouseup", "click", "auxclick", "dblclick", "contextmenu",
+  const EARLY_EVENTS = [
+    "keydown", "keypress", "keyup", "beforeinput", "compositionstart", "paste", "cut",
+    "pointerdown", "pointerup", "click", "gotpointercapture", "lostpointercapture",
+  ];
+  const BREAK_EVENTS = [
+    "drop", "dragstart", "mousedown", "mouseup", "auxclick", "dblclick", "contextmenu",
     "touchstart", "touchmove", "touchend", "wheel",
   ];
   const capture = { capture: true, passive: false };
@@ -23,7 +26,6 @@
           .screen { height: 100vh; overflow: auto; overscroll-behavior: contain; }
           .screen[popover] { position: fixed; inset: 0; width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; border: 0; }
           .screen::backdrop { background: transparent; pointer-events: none; }
-          :host([data-pass-pointer]), .screen[data-pass-pointer] { pointer-events: none !important; }
         `;
 
   let phase = "off";
@@ -45,7 +47,8 @@
   let armed = false;
   let tabUrl = "";
   let screen = null;
-  let latestPopover = null;
+  let pointerSink = null;
+  let frameContextPending = false;
   let shadowRoot = null;
   let shadowSheet = null;
   function format(ms) {
@@ -60,12 +63,18 @@
   }
 
   function blockInput(event) {
-    if (actionNow() !== "lock") return;
+    if (phase !== "break" || actionNow() !== "lock") return;
     // The cover can scroll without forwarding the gesture to the underlying page.
     const coverScroll = host && event.target === host &&
       (event.type === "wheel" || event.type === "touchmove");
     if (!coverScroll) event.preventDefault();
     event.stopImmediatePropagation();
+    if (event.type === "pointerdown" && event.isTrusted && event.target === host && pointerSink) {
+      // Native light dismiss compares the popover ancestry of pointerdown and
+      // pointerup before JS can cancel either event. Route the up event to a
+      // different popover using an extension-owned pointer capture target.
+      if (pointerSink.isConnected) pointerSink.setPointerCapture(event.pointerId);
+    }
   }
 
   function progress() {
@@ -146,24 +155,32 @@
     if (screen.hasAttribute("popover")) {
       const popovers = scopes.flatMap((scope) => [...scope.querySelectorAll("[popover]:popover-open")])
         .filter((node) => node.popover !== "manual" && (!modal || enclosingModal(node) === modal));
-      const popover = popovers.includes(latestPopover) ? latestPopover :
-        popovers.find((node) => popovers.every((other) => composedContains(other, node)));
-      if (popover) return { parent: popover, passPointer: false };
+      const nested = popovers.find((node) => popovers.every((other) => composedContains(other, node)));
+      if (nested) return { parent: nested };
       if (popovers.length > 0) {
-        // The browser does not expose the existing stack order for separately
-        // mounted popovers. Preserve pointer targets when that order is unknown.
-        return { parent: popovers.at(-1), passPointer: true };
+        // Linked popovers can be siblings in the DOM, whose DOM order does not
+        // reveal which one is newest. Keep both candidate targets inside the
+        // open stack, with distinct nearest popovers.
+        return { parent: popovers.at(-1), alternate: popovers[0] };
       }
     }
-    return { parent: modal || document.fullscreenElement || document.documentElement, passPointer: false };
+    return { parent: modal || document.fullscreenElement || document.documentElement };
   }
 
   function place(promote = false) {
     if (!host || !screen) return;
-    const { parent, passPointer } = coverPlacement();
+    const { parent, alternate } = coverPlacement();
     if (!parent) return;
-    host.toggleAttribute("data-pass-pointer", passPointer);
-    screen.toggleAttribute("data-pass-pointer", passPointer);
+    if (alternate) {
+      if (!pointerSink) {
+        pointerSink = document.createElement("span");
+        pointerSink.hidden = true;
+      }
+      if (pointerSink.parentNode !== alternate) alternate.appendChild(pointerSink);
+    } else {
+      pointerSink?.remove();
+      pointerSink = null;
+    }
     if (host.parentNode !== parent) parent.appendChild(host);
     if (!screen.hasAttribute("popover")) return;
     if (promote && screen.matches(":popover-open")) screen.hidePopover();
@@ -172,10 +189,6 @@
 
   function onTopLayerChange(event) {
     if (actionNow() !== "lock" || event.target === host) return;
-    if (event.type === "toggle") {
-      if (event.target.hasAttribute("popover") && event.target.matches(":popover-open")) latestPopover = event.target;
-      else if (latestPopover === event.target) latestPopover = null;
-    }
     place(true);
   }
 
@@ -290,7 +303,8 @@
     host?.remove();
     host = null;
     screen = null;
-    latestPopover = null;
+    pointerSink?.remove();
+    pointerSink = null;
     timeEl = null;
     barEl = null;
     trackEl = null;
@@ -320,12 +334,13 @@
   function watch() {
     if (!document.documentElement || !observer) return;
     observer.observe(document.documentElement, { childList: true });
+    place();
   }
 
   function arm() {
     if (armed) return;
     armed = true;
-    for (const name of INPUT_EVENTS) window.addEventListener(name, blockInput, capture);
+    for (const name of BREAK_EVENTS) window.addEventListener(name, blockInput, capture);
     window.addEventListener("pageshow", onShow);
     document.addEventListener("visibilitychange", onShow);
     if (!topFrame) return;
@@ -346,7 +361,7 @@
     for (const id of timers) clearInterval(id);
     timers = [];
     if (!armed) return;
-    for (const name of INPUT_EVENTS) window.removeEventListener(name, blockInput, capture);
+    for (const name of BREAK_EVENTS) window.removeEventListener(name, blockInput, capture);
     window.removeEventListener("pageshow", onShow);
     document.removeEventListener("visibilitychange", onShow);
     if (topFrame) {
@@ -402,6 +417,9 @@
             return;
           }
           applyStorage(data);
+          if (!topFrame && phase === "break" && !tabUrl && !frameContextPending) {
+            requestFrameContext();
+          }
         },
       );
     } catch {
@@ -410,7 +428,11 @@
   }
 
   chrome.runtime.onMessage.addListener((message) => {
-    if (message && message.type === "release") release();
+    if (message?.type === "release") {
+      phase = "off";
+      release();
+      sync();
+    }
   });
 
   chrome.storage.onChanged.addListener((changes, area) => {
@@ -422,21 +444,22 @@
     }
   });
 
-  function refresh() {
-    if (topFrame) {
-      sync();
-      return;
-    }
-    // Keyboard events in a focused frame never reach the top document.
-    // Authorize from the tab URL and use the same locally enforced deadline.
+  function requestFrameContext() {
+    // A frame uses its top-level tab's allow list, not its own origin.
+    frameContextPending = true;
     chrome.runtime.sendMessage({ type: "breaklock-frame-context" }).then((context) => {
       tabUrl = context?.url || "";
-      sync();
-    }).catch(() => undefined);
+      render();
+    }).catch(() => undefined).finally(() => {
+      frameContextPending = false;
+    });
   }
 
+  // Installed at document_start in the isolated world. Retain registration
+  // order across breaks, with only a phase check on ordinary unlocked input.
+  for (const name of EARLY_EVENTS) window.addEventListener(name, blockInput, capture);
   api.installed = true;
-  api.sync = refresh;
+  api.sync = sync;
   globalThis.__BREAKLOCK__ = api;
-  refresh();
+  sync();
 })();

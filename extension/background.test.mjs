@@ -46,7 +46,7 @@ test("a break still injects and unlocks when badge and notification APIs fail", 
   await import("./background.js");
   const get = () => new Promise((resolve) => events.message({ type: "get" }, {}, resolve));
   await get(); // Wait for the service worker's startup sync.
-  await chrome.storage.local.set({
+  await globalThis.chrome.storage.local.set({
     phase: "work", enabled: true, endsAt: Date.now() - 1,
     workMinutes: 30, breakMinutes: 15, allowHosts: ["allowed.example"],
   });
@@ -59,14 +59,14 @@ test("a break still injects and unlocks when badge and notification APIs fail", 
   ]);
 
   const frameContext = (tab, fields = {}) => new Promise((resolve) => events.message(
-    { type: "breaklock-frame-context" }, { id: chrome.runtime.id, frameId: 2, tab, ...fields }, resolve,
+    { type: "breaklock-frame-context" }, { id: globalThis.chrome.runtime.id, frameId: 2, tab, ...fields }, resolve,
   ));
   assert.deepEqual(await frameContext(tabs[0]), { url: tabs[0].url });
   assert.equal(await frameContext(tabs[2]), null);
   assert.equal(await frameContext(tabs[3]), null);
   assert.equal(await frameContext(tabs[0], { frameId: 0 }), null);
 
-  await chrome.storage.local.set({ endsAt: Date.now() - 1 });
+  await globalThis.chrome.storage.local.set({ endsAt: Date.now() - 1 });
   assert.equal((await get()).phase, "work");
   assert.ok(releases.some(({ id, message }) => id === 1 && message.type === "release"));
   assert.ok(releases.some(({ id, message }) => id === 5 && message.type === "release"));

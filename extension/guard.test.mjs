@@ -23,7 +23,18 @@ test("the fullscreen handler checks the allow-list before ensure", () => {
   assert.doesNotMatch(src, /exitFullscreen/);
 });
 
-test("nothing is injected while the timer is off or working", () => {
+test("the isolated input guard starts before page scripts in all permitted HTTP and HTTPS frames", () => {
+  const manifest = JSON.parse(readFileSync(new URL("./manifest.json", import.meta.url), "utf8"));
+  assert.deepEqual(manifest.content_scripts, [{
+    matches: manifest.host_permissions,
+    exclude_matches: ["*://chromewebstore.google.com/*", "*://chrome.google.com/webstore*"],
+    js: ["overlay-policy.js", "content.js"],
+    run_at: "document_start",
+    all_frames: true,
+  }]);
+});
+
+test("the worker does not inject break scripts while the timer is off or working", () => {
   for (const phase of ["off", "work"]) {
     assert.equal(tabPlan(phase, { status: "loading", url: "https://example.com" }), "none");
     assert.equal(tabPlan(phase, { status: "complete", url: "https://youtube.com" }), "none");
