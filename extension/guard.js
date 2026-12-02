@@ -82,3 +82,20 @@ export function resumeTab(url, allowHosts) {
   if (hostAllowed(host, allowHosts)) return "none";
   return "inject";
 }
+
+/**
+ * Decide from the tab as it is now, not from the URL that was queued.
+ * A navigation that has started toward an allowed or browser page waits.
+ * @returns {"inject" | "none"}
+ */
+export function planLiveInjection(phase, tab, allowHosts) {
+  if (phase !== "break" || !tab) return "none";
+  const current = typeof tab.url === "string" ? tab.url : "";
+  const pending = typeof tab.pendingUrl === "string" ? tab.pendingUrl : "";
+  if (pending && pending !== current) {
+    if (resumeTab(pending, allowHosts) !== "inject") return "none";
+    if (current && resumeTab(current, allowHosts) !== "inject") return "none";
+    return "inject";
+  }
+  return resumeTab(current || pending, allowHosts) === "inject" ? "inject" : "none";
+}

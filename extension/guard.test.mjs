@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { resumePlan, resumeTab, sessionPlan, shouldEnsure, shouldRedirect, tabPlan } from "./guard.js";
+import { planLiveInjection, resumePlan, resumeTab, sessionPlan, shouldEnsure, shouldRedirect, tabPlan } from "./guard.js";
 
 test("fullscreen ensure is skipped on an allowed host", () => {
   assert.equal(shouldEnsure("break", "www.youtube.com", ["youtube.com"]), false);
@@ -85,6 +85,32 @@ test("a break already running at startup re-locks open tabs and skips allowed ho
   assert.equal(resumeTab("chrome://extensions/", running.allowHosts), "none");
   assert.equal(resumeTab("https://chromewebstore.google.com/detail/x", running.allowHosts), "none");
   assert.equal(resumeTab("https://chrome.google.com/webstore/detail/x", running.allowHosts), "none");
+
+  assert.equal(
+    planLiveInjection(
+      "break",
+      { url: "https://news.example/a", pendingUrl: "https://www.youtube.com/watch?v=1" },
+      running.allowHosts,
+    ),
+    "none",
+  );
+  assert.equal(
+    planLiveInjection(
+      "break",
+      { url: "https://www.youtube.com/", pendingUrl: "https://news.example/next" },
+      running.allowHosts,
+    ),
+    "none",
+  );
+  assert.equal(
+    planLiveInjection("break", { url: "https://news.example/a", pendingUrl: "https://other.example/b" }, running.allowHosts),
+    "inject",
+  );
+  assert.equal(
+    planLiveInjection("break", { url: "https://chromewebstore.google.com/detail/x" }, running.allowHosts),
+    "none",
+  );
+  assert.equal(planLiveInjection("work", { url: "https://news.example/a" }, running.allowHosts), "none");
 
   const worker = readFileSync(new URL("./background.js", import.meta.url), "utf8");
   assert.match(worker, /onInstalled\.addListener\(\(\) => enqueue\(\(\) => resume\(\)\)\)/);

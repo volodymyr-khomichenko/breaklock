@@ -41,6 +41,9 @@
           .screen { height: 100vh; overflow: auto; }
         `;
 
+  const HOST_CSS =
+    "#breaklock-lock-host{position:fixed !important;inset:0 !important;width:100vw !important;height:100vh !important;z-index:2147483647 !important;display:block !important;pointer-events:auto !important;margin:0 !important;border:0 !important;padding:0 !important;background:transparent !important}";
+
   let phase = "off";
   let endsAt = null;
   let allowHosts = [];
@@ -59,6 +62,7 @@
   let timers = [];
   let armed = false;
   let overflowHeld = null;
+  let hostSheet = null;
 
   function format(ms) {
     const total = Math.max(0, Math.ceil(ms / 1000));
@@ -73,7 +77,7 @@
   }
 
   function actionNow(now = Date.now()) {
-    return policy.overlayAction(phase, endsAt, now, allowedHere());
+    return policy.documentAction(phase, endsAt, now, location.href, allowHosts);
   }
 
   function blockKeys(event) {
@@ -157,22 +161,11 @@
       host.setAttribute("role", "dialog");
       host.setAttribute("aria-modal", "true");
       host.setAttribute("aria-label", "Breaklock");
-      const locked = [
-        ["position", "fixed"],
-        ["inset", "0"],
-        ["width", "100vw"],
-        ["height", "100vh"],
-        ["z-index", "2147483647"],
-        ["display", "block"],
-        ["pointer-events", "auto"],
-      ];
-      for (const [prop, value] of locked) host.style.setProperty(prop, value, "important");
       const shadow = host.attachShadow({ mode: "closed" });
-      const style = document.createElement("style");
-      style.textContent = CSS;
+      policy.attachConstructableSheet(shadow, CSS);
       const screen = screenNode();
       if (!screen) return;
-      shadow.append(style, screen);
+      shadow.append(screen);
       timeEl = shadow.getElementById("time");
       barEl = shadow.getElementById("progress");
       trackEl = shadow.getElementById("track");
@@ -184,6 +177,7 @@
       host.addEventListener("contextmenu", (event) => event.preventDefault());
     }
     place();
+    if (!hostSheet) hostSheet = policy.attachConstructableSheet(document, HOST_CSS);
     if (document.documentElement) {
       overflowHeld = policy.lockPageOverflow(document.documentElement.style, overflowHeld);
     }
@@ -210,6 +204,10 @@
     subtitleEl = null;
     cardsEl = null;
     shownSetId = null;
+    if (hostSheet) {
+      policy.detachConstructableSheet(document, hostSheet);
+      hostSheet = null;
+    }
     if (document.documentElement) {
       overflowHeld = policy.restorePageOverflow(document.documentElement.style, overflowHeld);
     }

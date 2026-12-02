@@ -4,10 +4,17 @@ import test from "node:test";
 import vm from "node:vm";
 
 const source = readFileSync(new URL("./overlay-policy.js", import.meta.url), "utf8");
-const sandbox = {};
+const sandbox = { URL };
 sandbox.globalThis = sandbox;
 vm.runInNewContext(source, sandbox);
-const { overlayAction, lockPageOverflow, restorePageOverflow } = sandbox.__BREAKLOCK_POLICY__;
+const {
+  overlayAction,
+  lockPageOverflow,
+  restorePageOverflow,
+  documentAction,
+  attachConstructableSheet,
+  detachConstructableSheet,
+} = sandbox.__BREAKLOCK_POLICY__;
 
 test("the cover stays until the break deadline and not before it", () => {
   assert.equal(overlayAction("break", 5_000, 4_999, false), "lock");
@@ -24,36 +31,55 @@ test("a finished phase unlocks, and an allowed site is not touched", () => {
   assert.equal(overlayAction("break", 1_000, 9_000, true), "ignore");
 });
 
-test("overflow is restored with its original value and priority", () => {
-  const writes = [];
-  const style = {
+function fakeStyle(initial) {
+  const props = new Map(initial);
+  return {
     getPropertyValue(name) {
-      assert.equal(name, "overflow");
-      return "scroll";
+      return props.get(name)?.value || "";
     },
     getPropertyPriority(name) {
-      assert.equal(name, "overflow");
-      return "important";
+      return props.get(name)?.priority || "";
     },
     setProperty(name, value, priority) {
-      writes.push([name, value, priority]);
+      props.set(name, { value, priority: priority || "" });
     },
-    removeProperty() {
-      throw new Error("a previous overflow value must be put back, not removed");
+    removeProperty(name) {
+      props.delete(name);
+    },
+    dump() {
+      return ["overflow", "overflow-x", "overflow-y"].map((name) => [
+        name,
+        props.get(name)?.value || "",
+        props.get(name)?.priority || "",
+      ]);
     },
   };
+}
+
+test("overflow shorthand and longhands are restored with their own priorities", () => {
+  const style = fakeStyle([
+    ["overflow", { value: "auto", priority: "" }],
+    ["overflow-x", { value: "scroll", priority: "important" }],
+    ["overflow-y", { value: "visible", priority: "" }],
+  ]);
+  const original = style.dump();
   const held = lockPageOverflow(style, null);
-  assert.equal(held.value, "scroll");
-  assert.equal(held.priority, "important");
-  assert.deepEqual(writes, [["overflow", "hidden", "important"]]);
   assert.equal(lockPageOverflow(style, held), held);
-  assert.equal(writes.length, 1);
+  assert.deepEqual(style.dump(), [
+    ["overflow", "hidden", "important"],
+    ["overflow-x", "hidden", "important"],
+    ["overflow-y", "hidden", "important"],
+  ]);
   assert.equal(restorePageOverflow(style, held), null);
-  assert.deepEqual(writes[1], ["overflow", "scroll", "important"]);
+  assert.deepEqual(style.dump(), original);
+  const again = lockPageOverflow(style, null);
+  restorePageOverflow(style, again);
+  assert.deepEqual(style.dump(), original);
 });
 
-test("an unset overflow is removed instead of written back", () => {
-  let removed = "";
+test("an unset overflow is cleared instead of written back", () => {
+  const removed = [];
+  let sets = 0;
   const style = {
     getPropertyValue() {
       return "";
@@ -61,15 +87,60 @@ test("an unset overflow is removed instead of written back", () => {
     getPropertyPriority() {
       return "";
     },
-    setProperty() {},
+    setProperty() {
+      sets += 1;
+    },
     removeProperty(name) {
-      removed = name;
+      removed.push(name);
     },
   };
   const held = lockPageOverflow(style, null);
-  restorePageOverflow(style, held);
-  assert.equal(removed, "overflow");
+  const lockedWrites = sets;
+  assert.equal(restorePageOverflow(style, held), null);
+  assert.equal(sets, lockedWrites);
+  assert.deepEqual(removed, ["overflow", "overflow-x", "overflow-y"]);
   assert.equal(restorePageOverflow(style, null), null);
+});
+
+test("a queued blocked URL does not cover the document the tab has moved to", () => {
+  const allow = ["youtube.com"];
+  assert.equal(
+    documentAction("break", 5_000, 1_000, "https://news.example/story", allow),
+    "lock",
+  );
+  assert.equal(
+    documentAction("break", 5_000, 1_000, "https://www.youtube.com/watch?v=1", allow),
+    "ignore",
+  );
+  assert.equal(
+    documentAction("break", 5_000, 1_000, "https://chromewebstore.google.com/detail/x", allow),
+    "ignore",
+  );
+  assert.equal(documentAction("break", 5_000, 5_000, "https://news.example/", allow), "unlock");
+  assert.equal(documentAction("work", 5_000, 9_000, "https://news.example/", allow), "unlock");
+});
+
+test("constructable stylesheets are adopted and removed without a style element", () => {
+  class Sheet {
+    replaceSync(css) {
+      this.css = css;
+    }
+  }
+  const target = { adoptedStyleSheets: [] };
+  sandbox.CSSStyleSheet = Sheet;
+  try {
+    const sheet = attachConstructableSheet(target, "body{color:red}");
+    assert.equal(sheet.css, "body{color:red}");
+    assert.equal(target.adoptedStyleSheets.length, 1);
+    detachConstructableSheet(target, sheet);
+    assert.equal(target.adoptedStyleSheets.length, 0);
+  } finally {
+    delete sandbox.CSSStyleSheet;
+  }
+  const content = readFileSync(new URL("./content.js", import.meta.url), "utf8");
+  assert.match(content, /attachConstructableSheet/);
+  assert.doesNotMatch(content, /createElement\("style"\)/);
+  assert.doesNotMatch(content, /host\.style\.setProperty/);
 });
 
 test("the content script uses the policy and does not wipe overflow", () => {
@@ -80,7 +151,8 @@ test("the content script uses the policy and does not wipe overflow", () => {
   assert.match(content, /action === "ignore"/);
   const worker = readFileSync(new URL("./background.js", import.meta.url), "utf8");
   assert.match(worker, /files: \["overlay-policy\.js", "content\.js"\]/);
-  assert.match(worker, /resumeTab\(url, state\.allowHosts\)/);
+  assert.match(worker, /planLiveInjection\("break", tab, allowHosts\)/);
+  assert.match(worker, /chrome\.tabs\.get\(tabId\)/);
   const commit = worker.slice(worker.indexOf("async function commit"), worker.indexOf("async function sync"));
   const storageAt = commit.indexOf("chrome.storage.local.set");
   const reinforceAt = commit.indexOf("reinforce(");

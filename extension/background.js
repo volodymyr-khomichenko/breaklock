@@ -1,7 +1,7 @@
 /* global chrome */
 import { catchUp, disable, enable, normalize, setHosts, setMinutes } from "./cycle.js";
 import { applyRotation, breakSetFor, breakSetNeedsPersist, snapshotSet } from "./break-sets.js";
-import { resumePlan, resumeTab, sessionPlan, tabPlan } from "./guard.js";
+import { planLiveInjection, resumePlan, sessionPlan } from "./guard.js";
 import { APP_ORIGINS } from "./link.js";
 import { externalSenderAllowed, parseCommand } from "./messages.js";
 
@@ -136,7 +136,7 @@ async function commit(prev, next) {
   await chrome.storage.local.set(stored);
   const motion = sessionPlan(prev.phase, stored.phase);
   if (motion === "inject") {
-    await reinforce(stored.allowHosts, true);
+    await reinforce(stored.allowHosts);
   } else if (motion === "release") {
     await releaseTabs();
   }
@@ -172,7 +172,7 @@ async function sync() {
 async function resume() {
   const synced = await sync();
   if (resumePlan(synced, Date.now()) !== "reinforce") return synced;
-  await reinforce(synced.allowHosts, true);
+  await reinforce(synced.allowHosts);
   return synced;
 }
 
@@ -186,6 +186,22 @@ async function injectTab(tabId) {
     files: ["overlay-policy.js", "content.js"],
     injectImmediately: true,
   });
+}
+
+async function injectIfEligible(tabId, allowHosts) {
+  let tab;
+  try {
+    tab = await chrome.tabs.get(tabId);
+  } catch {
+    return;
+  }
+  if (isOwn(tab.url) || isOwn(tab.pendingUrl)) return;
+  if (planLiveInjection("break", tab, allowHosts) !== "inject") return;
+  try {
+    await injectTab(tabId);
+  } catch {
+    /* restricted pages and discarded tabs */
+  }
 }
 
 async function releaseTabs() {
@@ -207,7 +223,7 @@ async function releaseTabs() {
   );
 }
 
-async function reinforce(allowHosts = [], skipAllowed = false) {
+async function reinforce(allowHosts = []) {
   let tabs = [];
   try {
     tabs = await chrome.tabs.query({});
@@ -217,18 +233,7 @@ async function reinforce(allowHosts = [], skipAllowed = false) {
   await Promise.all(
     tabs.map(async (tab) => {
       if (tab.id == null) return;
-      const url = tab.url || tab.pendingUrl || "";
-      if (isOwn(url)) return;
-      const action = skipAllowed
-        ? resumeTab(url, allowHosts)
-        : tabPlan("break", { url, status: "complete" });
-      if (action === "redirect") return;
-      if (action !== "inject") return;
-      try {
-        await injectTab(tab.id);
-      } catch {
-        /* restricted pages and discarded tabs */
-      }
+      await injectIfEligible(tab.id, allowHosts);
     }),
   );
 }
@@ -295,7 +300,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   enqueue(async () => {
     const state = await sync();
     if ((alarm.name === "phase" || alarm.name === "watch") && state.phase === "break") {
-      await reinforce(state.allowHosts, true);
+      await reinforce(state.allowHosts);
     }
   });
 });
@@ -307,12 +312,7 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   enqueue(async () => {
     const state = await sync();
     if (state.phase !== "break") return;
-    if (resumeTab(url, state.allowHosts) !== "inject") return;
-    try {
-      await injectTab(tabId);
-    } catch {
-      /* restricted page */
-    }
+    await injectIfEligible(tabId, state.allowHosts);
   });
 });
 

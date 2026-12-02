@@ -62,19 +62,28 @@ function PrivacyPage() {
         the browser. It is not sent to a server.
       </p>
       <p className="mt-2 text-muted">
-        While Breaklock is installed, this website can read the timer, including the allowed website hosts.
-        It can start a session, and it can stop one when a break is not running. It can change the work
-        length, the break length, and the allowed hosts only outside a break. A break cannot be skipped
-        from the website. No other website can send these commands. The extension checks the page’s origin
-        and rejects a command that is not one of those timer actions.
+        While Breaklock is installed, the Breaklock websites can read the timer, including the allowed
+        website hosts. Those websites are https://breaklock-two.vercel.app and
+        https://breaklock-volodymyrkhomichenko.vercel.app. No other origin can send commands. The page can
+        start a session, and it can stop one when a break is not running. It can change the work length,
+        the break length, and the allowed hosts only outside a break. A break cannot be skipped from the
+        website. The extension checks the page’s origin and rejects a command that is not one of those
+        timer actions. The message stays in the browser.
       </p>
 
       <h2 className="mt-8 text-base font-semibold">The website</h2>
       <p className="mt-2 text-muted">
         The timer on the website stores the same kind of session in localStorage on that browser when the
         extension is not connected. There is no Breaklock account and the product does not ask you to sign
-        in. The product code does not include Google Analytics, an advertising pixel, or another analytics
-        product.
+        in. Breaklock does not add Google Analytics, an advertising pixel, or its own analytics product.
+      </p>
+      <p className="mt-2 text-muted">
+        The published pages load https://grok.com/grok-app-builder/extensions.js. That script is the host’s
+        “Created with Grok” control, not part of the timer. If the page has a project id, the script asks
+        https://app-builder-deployer.grok.com whether that project can be remixed. The request does not
+        include cookies and does not include the timer, the allowed websites, or anything stored by
+        Breaklock. When the project can be remixed, the script shows a link to grok.com. Removing it would
+        remove that host control, so it stays.
       </p>
       <p className="mt-2 text-muted">
         The site is hosted on Vercel. The host receives ordinary connection logs, such as IP address, user
