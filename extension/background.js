@@ -181,6 +181,15 @@ function isOwn(url) {
 }
 
 async function injectTab(tabId) {
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ["top-layer.js"],
+      world: "MAIN",
+    });
+  } catch {
+    /* the tab can reject a main-world injection */
+  }
   await chrome.scripting.executeScript({
     target: { tabId },
     files: ["overlay-policy.js", "content.js"],
