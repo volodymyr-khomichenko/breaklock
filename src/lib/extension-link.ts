@@ -4,6 +4,7 @@ export type ExtensionState = PhaseState & {
   restCue?: string;
   cue?: string;
   rejected?: boolean;
+  setupRequiredVersion?: string | null;
   error?: string;
   breakSet?: {
     id: number;

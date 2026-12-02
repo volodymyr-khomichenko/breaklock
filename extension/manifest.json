@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Breaklock – Pomodoro & Deep Work Timer",
-  "version": "1.3.18",
+  "version": "1.3.19",
   "description": "A free Pomodoro timer with customizable focus sessions, mandatory breaks, and automatic website blocking.",
   "homepage_url": "https://breaklock-two.vercel.app",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArM6bFRJh7qILDi/hEbCVi2Qk5LkFBrFs8ZePHNduRcmqeVARY1xU9i8XnpSMWA53cLpaTNFoWxzcP0qKEgidC+7pC7sqHYmoKr8Znjysurnz3Q69rQJqbMezYv/l2Tn1ZZBRZVhN6/oYpPLXec/Q8QKeqCJXYIIwVON2Bu2UVAyeMMzM8iGYlYBid/40uDC7lpsBJYoOBC7az2lz7WCeiCVn5qddOGU6d2ixPSELUd2YCFZc6WzDqUiyO2pQFr9UD4z9bveVV3zzQOQHxrwJadX8JbuKdtnNoeU3GEqkgGG0xO3W++PC7Xm3rcmN2+FjPQWrPjl+CpO+x6iJ97/9TQIDAQAB",

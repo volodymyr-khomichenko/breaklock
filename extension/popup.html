@@ -21,7 +21,13 @@
         <p id="end" class="caption end" hidden><span id="end-label">Next break at</span> <strong id="end-time"></strong></p>
         <h2 id="slogan" class="slogan"></h2>
         <p id="hint" class="hint"></p>
-        <button id="toggle" class="action primary" type="button">Start session</button>
+        <div id="setup" hidden>
+          <h2 class="slogan">One-time setup</h2>
+          <p class="hint">Save your work and reload your open tabs to ensure Breaklock works correctly.</p>
+          <p class="hint">Your tabs will never reload automatically.</p>
+          <button id="acknowledge-setup" class="action primary" type="button">I’ve saved and reloaded my tabs</button>
+        </div>
+        <button id="toggle" class="action primary" type="button" disabled>Start session</button>
         <div id="choice" hidden>
           <p class="ask">Start a break?</p>
           <div class="choice">

@@ -7,6 +7,9 @@ import { externalSenderAllowed, parseCommand } from "./messages.js";
 
 const KEYS = ["enabled", "workMinutes", "breakMinutes", "phase", "endsAt", "stopAfterBreak", "allowHosts", "allowHost"];
 
+const installedVersion = chrome.runtime.getManifest().version;
+const setupKey = "setupAcknowledgedVersion";
+
 let chain = Promise.resolve();
 
 function enqueue(task) {
@@ -19,7 +22,7 @@ function enqueue(task) {
 }
 
 async function read() {
-  const raw = await chrome.storage.local.get([...KEYS, "breakRotation", "breakSet"]);
+  const raw = await chrome.storage.local.get([...KEYS, "breakRotation", "breakSet", setupKey]);
   const state = normalize(raw);
   const breakRotation = raw.breakRotation && typeof raw.breakRotation === "object" ? raw.breakRotation : null;
   return {
@@ -27,6 +30,7 @@ async function read() {
     breakRotation,
     breakSet: breakSetFor(state, breakRotation, raw.breakSet),
     storedBreakSet: raw.breakSet ?? null,
+    setupRequiredVersion: raw[setupKey] === installedVersion ? null : installedVersion,
   };
 }
 
@@ -41,6 +45,7 @@ function publish(state) {
     allowHosts: state.allowHosts,
     breakRotation: state.breakRotation ?? null,
     breakSet: state.phase === "break" ? state.breakSet ?? null : null,
+    setupRequiredVersion: state.setupRequiredVersion ?? null,
   };
 }
 
@@ -132,7 +137,8 @@ function notify(title, message) {
 
 async function commit(prev, next) {
   const breakRotation = applyRotation(prev.breakRotation, next);
-  const stored = { ...next, breakRotation, breakSet: snapshotSet(breakRotation.setId) };
+  const { setupRequiredVersion, ...timer } = next;
+  const stored = { ...timer, breakRotation, breakSet: snapshotSet(breakRotation.setId) };
   await chrome.storage.local.set(stored);
   const motion = sessionPlan(prev.phase, stored.phase);
   if (motion === "inject") {
@@ -150,7 +156,7 @@ async function commit(prev, next) {
       await chrome.notifications.clear("breaklock-phase");
     }
   });
-  return publish({ ...stored, storedBreakSet: stored.breakSet });
+  return publish({ ...stored, setupRequiredVersion, storedBreakSet: stored.breakSet });
 }
 
 async function sync() {
@@ -263,7 +269,20 @@ function onCommand(message, sender, sendResponse, external = false) {
       sendResponse(current);
       return;
     }
+    if (command.type === "acknowledge-setup") {
+      if (command.version !== installedVersion || !current.setupRequiredVersion) {
+        sendResponse(current);
+        return;
+      }
+      await chrome.storage.local.set({ [setupKey]: installedVersion });
+      sendResponse({ ...current, setupRequiredVersion: null });
+      return;
+    }
     if (command.type === "enable") {
+      if (current.phase === "off" && current.setupRequiredVersion) {
+        sendResponse({ ...current, rejected: true });
+        return;
+      }
       const next = enable(current, Date.now());
       sendResponse(same(current, next) ? current : await commit(current, next));
       return;
@@ -295,12 +314,20 @@ function onCommand(message, sender, sendResponse, external = false) {
   return true;
 }
 
+async function getFrameContext(sender) {
+  if (sender.id !== chrome.runtime.id || !(sender.frameId > 0) || sender.tab?.id == null) return null;
+  if (sender.documentLifecycle && sender.documentLifecycle !== "active") return null;
+  const tab = await chrome.tabs.get(sender.tab.id);
+  if (!tab.url || planLiveInjection("break", tab, []) !== "inject") return null;
+  return tab.pendingUrl && tab.pendingUrl !== tab.url
+    ? { url: tab.url, pendingUrl: tab.pendingUrl }
+    : { url: tab.url };
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "breaklock-frame-context") {
-    const eligible = sender.id === chrome.runtime.id && sender.frameId > 0 &&
-      planLiveInjection("break", sender.tab, []) === "inject";
-    sendResponse(eligible ? { url: sender.tab.url } : null);
-    return false;
+    getFrameContext(sender).then(sendResponse, () => sendResponse(null));
+    return true;
   }
   return onCommand(message, sender, sendResponse, false);
 });
@@ -319,6 +346,13 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 
 chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+  if (info.url || info.status === "loading" || info.status === "complete") {
+    const url = info.url || tab.url;
+    const pendingUrl = tab.pendingUrl && tab.pendingUrl !== url ? tab.pendingUrl : undefined;
+    void bestEffort(() => chrome.tabs.sendMessage(tabId, {
+      type: "breaklock-frame-context-invalidated", url, pendingUrl,
+    }));
+  }
   const url = info.url || tab.pendingUrl || tab.url || "";
   if (isOwn(url)) return;
   if (info.status !== "loading" && info.status !== "complete") return;

@@ -45,10 +45,10 @@
   let observer = null;
   let timers = [];
   let armed = false;
-  let tabUrl = "";
+  let frameContext = null;
   let screen = null;
   let pointerSink = null;
-  let frameContextPending = false;
+  let frameContextRequest = null;
   let shadowRoot = null;
   let shadowSheet = null;
   function format(ms) {
@@ -59,7 +59,11 @@
   }
 
   function actionNow(now = Date.now()) {
-    return policy.documentAction(phase, endsAt, now, topFrame ? location.href : tabUrl, allowHosts);
+    if (topFrame) return policy.documentAction(phase, endsAt, now, location.href, allowHosts);
+    if (!frameContext) return "ignore";
+    if (frameContext.pendingUrl &&
+        policy.documentAction(phase, endsAt, now, frameContext.pendingUrl, allowHosts) === "ignore") return "ignore";
+    return policy.documentAction(phase, endsAt, now, frameContext.url, allowHosts);
   }
 
   function blockInput(event) {
@@ -404,6 +408,7 @@
         ? [data.allowHost]
         : [];
     breakSet = data.breakSet && typeof data.breakSet === "object" ? data.breakSet : null;
+    if (!topFrame && phase === "off") clearFrameContext();
     render();
   }
 
@@ -417,8 +422,8 @@
             return;
           }
           applyStorage(data);
-          if (!topFrame && phase === "break" && !tabUrl && !frameContextPending) {
-            requestFrameContext();
+          if (!topFrame && phase !== "off" && !frameContext && !frameContextRequest) {
+            void requestFrameContext();
           }
         },
       );
@@ -433,6 +438,10 @@
       release();
       sync();
     }
+    if (!topFrame && message?.type === "breaklock-frame-context-invalidated" &&
+        (!frameContext || frameContext.url !== message.url || frameContext.pendingUrl !== message.pendingUrl)) {
+      invalidateFrameContext();
+    }
   });
 
   chrome.storage.onChanged.addListener((changes, area) => {
@@ -444,14 +453,36 @@
     }
   });
 
-  function requestFrameContext() {
-    // A frame uses its top-level tab's allow list, not its own origin.
-    frameContextPending = true;
-    chrome.runtime.sendMessage({ type: "breaklock-frame-context" }).then((context) => {
-      tabUrl = context?.url || "";
+  function clearFrameContext() {
+    frameContext = null;
+    frameContextRequest = null;
+  }
+
+  function invalidateFrameContext() {
+    clearFrameContext();
+    sync();
+  }
+
+  async function requestFrameContext() {
+    // Cache the top-tab URL for this document. The current allow list is
+    // evaluated locally on every break, including after settings changes.
+    const request = {};
+    frameContextRequest = request;
+    try {
+      const context = await chrome.runtime.sendMessage({ type: "breaklock-frame-context" });
+      if (frameContextRequest !== request) return;
+      frameContext = context?.url ? context : null;
       render();
-    }).catch(() => undefined).finally(() => {
-      frameContextPending = false;
+    } catch {
+      // The frame stays usable when its top-level tab cannot be authorized.
+    } finally {
+      if (frameContextRequest === request) frameContextRequest = null;
+    }
+  }
+
+  if (!topFrame) {
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted) invalidateFrameContext();
     });
   }
 

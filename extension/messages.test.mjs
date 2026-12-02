@@ -29,6 +29,10 @@ test("external commands only come from a Breaklock origin", () => {
 
 test("settings and disable inputs are checked before they can change the timer", () => {
   assert.deepEqual(parseCommand({ type: "get" }), { type: "get" });
+  assert.equal(parseCommand({ type: "acknowledge-setup" }), null);
+  assert.deepEqual(parseCommand({ type: "acknowledge-setup", version: "1.3.19" }), {
+    type: "acknowledge-setup", version: "1.3.19",
+  });
   assert.equal(parseCommand(null), null);
   assert.equal(parseCommand({ type: "install" }), null);
   assert.equal(parseCommand({ type: "disable", takeBreak: "yes" }), null);

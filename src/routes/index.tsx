@@ -63,7 +63,7 @@ export const Route = createFileRoute("/")({
 
 const STORAGE_KEY = "breaklock";
 const CHROME_STORE_LISTED = false;
-const EXTENSION_VERSION = "1.3.18";
+const EXTENSION_VERSION = "1.3.19";
 
 function save(state: PhaseState, cue: string, restCue = "") {
   try {
@@ -85,6 +85,7 @@ function Home() {
   const [copied, setCopied] = useState(false);
   const [breakSet, setBreakSet] = useState<BreakSet | null>(null);
   const [inWindow, setInWindow] = useState(false);
+  const [setupRequiredVersion, setSetupRequiredVersion] = useState<string | null>(null);
   const [link, setLink] = useState<"unknown" | "on" | "off">("unknown");
   const cueRef = useRef("");
   const restRef = useRef("");
@@ -103,6 +104,7 @@ function Home() {
 
   const showRemote = useCallback((remote: ExtensionState) => {
     const next = catchUp(normalize(remote), Date.now());
+    setSetupRequiredVersion(remote.setupRequiredVersion ?? null);
     const storedRest = typeof remote.restCue === "string" ? remote.restCue : "";
     restRef.current = next.phase === "break" ? (parseRest(storedRest) ? storedRest : pickRest("")) : "";
     setBreakSet((current) => {
@@ -271,6 +273,7 @@ function Home() {
       return;
     }
     if (linkedRef.current) {
+      if (setupRequiredVersion) return;
       void sendToExtension({ type: "enable" }).then((remote) => {
         if (remote) showRemote(remote);
       });
@@ -338,6 +341,7 @@ function Home() {
   }
 
   const clean = app === "1" || inWindow;
+  const setupPending = link === "on" && !running && setupRequiredVersion;
   const session = (
     <>
       <style>{sessionCss}</style>
@@ -360,7 +364,24 @@ function Home() {
           </p>
           {slogan ? <h2 className="slogan">{slogan}</h2> : null}
           <p className="hint">{hint}</p>
-          {asking && state.phase === "work" ? (
+          {setupPending ? (
+            <div>
+              <h2 className="slogan">One-time setup</h2>
+              <p className="hint">Save your work and reload your open tabs to ensure Breaklock works correctly.</p>
+              <p className="hint">Your tabs will never reload automatically.</p>
+              <button
+                type="button"
+                className="action primary"
+                onClick={() => {
+                  void sendToExtension({ type: "acknowledge-setup", version: setupPending }).then((remote) => {
+                    if (remote) showRemote(remote);
+                  });
+                }}
+              >
+                I’ve saved and reloaded my tabs
+              </button>
+            </div>
+          ) : asking && state.phase === "work" ? (
             <div>
               <p className="ask">Start a break?</p>
               <div className="choice">

@@ -1,4 +1,4 @@
-const COMMANDS = new Set(["get", "enable", "disable", "settings"]);
+const COMMANDS = new Set(["get", "enable", "disable", "settings", "acknowledge-setup"]);
 
 function isPlain(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -35,10 +35,13 @@ export function externalSenderAllowed(sender, patterns, ownId) {
 
 /**
  * Accept only the timer commands the popup and the website send.
- * @returns {{ type: string, takeBreak?: boolean, workMinutes?: number, breakMinutes?: number, allowHosts?: string[] } | null}
+ * @returns {{ type: string, takeBreak?: boolean, version?: string, workMinutes?: number, breakMinutes?: number, allowHosts?: string[] } | null}
  */
 export function parseCommand(message) {
   if (!isPlain(message) || !COMMANDS.has(message.type)) return null;
+  if (message.type === "acknowledge-setup") {
+    return typeof message.version === "string" ? { type: message.type, version: message.version } : null;
+  }
   if (message.type === "disable") {
     if ("takeBreak" in message && typeof message.takeBreak !== "boolean") return null;
     return { type: "disable", takeBreak: message.takeBreak === true };

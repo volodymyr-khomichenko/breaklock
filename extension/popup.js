@@ -8,6 +8,7 @@ const phaseEl = document.querySelector("#phase");
 const timeEl = document.querySelector("#time");
 const toggleEl = document.querySelector("#toggle");
 const hintEl = document.querySelector("#hint");
+const setupEl = document.querySelector("#setup");
 const workEl = document.querySelector("#work");
 const breakEl = document.querySelector("#break");
 const hostsEl = document.querySelector("#hosts");
@@ -132,7 +133,9 @@ function paint() {
   toggleEl.disabled = locked;
   toggleEl.classList.toggle("primary", state.phase === "off");
   toggleEl.classList.toggle("secondary", state.phase !== "off");
-  toggleEl.hidden = asking && state.phase === "work";
+  const setupPending = state.phase === "off" && Boolean(state.setupRequiredVersion);
+  setupEl.hidden = !setupPending;
+  toggleEl.hidden = setupPending || (asking && state.phase === "work");
   choiceEl.hidden = !(asking && state.phase === "work");
   for (const button of steppers) button.disabled = locked;
   workEl.disabled = locked;
@@ -167,7 +170,13 @@ toggleEl.addEventListener("click", () => {
     paint();
     return;
   }
-  call({ type: "enable" });
+  if (!state.setupRequiredVersion) call({ type: "enable" });
+});
+
+document.querySelector("#acknowledge-setup").addEventListener("click", () => {
+  if (state?.phase === "off" && state.setupRequiredVersion) {
+    call({ type: "acknowledge-setup", version: state.setupRequiredVersion });
+  }
 });
 
 openAppEl.addEventListener("click", () => {
