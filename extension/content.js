@@ -10,6 +10,10 @@
 
   const HOST_ID = "breaklock-lock-host";
   const topFrame = window === window.top;
+  // Chrome's origin fallback also matches blob:, data:, and filesystem:.
+  // Limit Breaklock to HTTP(S) documents and the inherited frames it supports.
+  if (!/^https?:$/.test(location.protocol) &&
+      (topFrame || (location.href !== "about:blank" && location.href !== "about:srcdoc"))) return;
   const EARLY_EVENTS = [
     "keydown", "keypress", "keyup", "beforeinput", "compositionstart", "paste", "cut",
     "pointerdown", "pointerup", "click", "gotpointercapture", "lostpointercapture",

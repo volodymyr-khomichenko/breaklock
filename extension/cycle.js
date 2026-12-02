@@ -1,3 +1,7 @@
+import "./overlay-policy.js";
+
+export const { normalizeHost, hostAllowed } = globalThis.__BREAKLOCK_POLICY__;
+
 /**
  * @typedef {"off" | "work" | "break"} Phase
  * @typedef {{
@@ -33,19 +37,6 @@ export function clampMinutes(kind, value) {
   return Math.min(max, Math.max(min, Math.round(n)));
 }
 
-/**
- * @param {unknown} value
- */
-export function normalizeHost(value) {
-  if (typeof value !== "string") return "";
-  let host = value.trim().toLowerCase();
-  host = host.replace(/^[a-z]+:\/\//, "");
-  host = host.split("/")[0]?.split("?")[0]?.split("#")[0] ?? "";
-  host = host.replace(/:\d+$/, "").replace(/^www\./, "");
-  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host) || host.includes("..")) return "";
-  return host;
-}
-
 export const MAX_HOSTS = 5;
 
 /**
@@ -64,21 +55,6 @@ export function normalizeHosts(value, legacy) {
     if (host && !hosts.includes(host)) hosts.push(host);
   }
   return hosts.slice(0, MAX_HOSTS);
-}
-
-/**
- * @param {string} pageHost
- * @param {string[] | string} allowHosts
- */
-export function hostAllowed(pageHost, allowHosts) {
-  const list = Array.isArray(allowHosts)
-    ? allowHosts
-    : typeof allowHosts === "string" && allowHosts
-      ? [allowHosts]
-      : [];
-  if (!pageHost) return false;
-  const host = pageHost.toLowerCase().replace(/^www\./, "");
-  return list.some((allow) => allow && (host === allow || host.endsWith(`.${allow}`)));
 }
 
 /**

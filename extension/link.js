@@ -7,3 +7,14 @@ export const APP_ORIGINS = [
   "https://breaklock-volodymyrkhomichenko.vercel.app/*",
 ];
 
+export function isAppUrl(value) {
+  if (!value) return false;
+  try {
+    const url = new URL(value);
+    const modes = url.searchParams.getAll("app");
+    return APP_ORIGINS.includes(`${url.origin}/*`) && url.pathname === "/" &&
+      modes.length === 1 && modes[0] === "1";
+  } catch {
+    return false;
+  }
+}

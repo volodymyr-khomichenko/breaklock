@@ -6,6 +6,7 @@ export {
   formatRemaining,
   hostAllowed,
   normalize,
+  normalizeHost,
   setHosts,
   setMinutes,
 } from "../../extension/cycle.js";

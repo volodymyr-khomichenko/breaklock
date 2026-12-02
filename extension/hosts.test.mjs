@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { hostAllowed, normalizeHost } from "./cycle.js";
 import {
   addHostRow,
   commitHostEnter,
@@ -58,4 +59,26 @@ test("empty rows are never stored, and opening shows saved hosts plus one empty 
   assert.deepEqual(rowsForSaved([]), [""]);
   assert.equal(rowsForSaved(["a.co", "b.co", "c.co", "d.co", "e.co"]).length, 5);
   assert.equal(rowsForSaved(["a.co", "b.co", "c.co", "d.co", "e.co"]).includes(""), false);
+});
+
+test("allowlist accepts IPs, local hosts and IDNs using the same canonical matcher", () => {
+  const entries = [
+    ["http://127.0.0.1:8000/path", "127.0.0.1"],
+    ["https://[2001:0DB8:0:0:0:0:0:1]:443/", "[2001:db8::1]"],
+    ["2001:db8::", "[2001:db8::]"],
+    ["LOCALHOST:9000", "localhost"],
+    ["WORKSTATION", "workstation"],
+    ["https://WWW.Münich.example./wiki", "xn--mnich-kva.example"],
+  ];
+  for (const [input, canonical] of entries) {
+    assert.equal(normalizeHost(input), canonical, input);
+    assert.equal(hostAllowed(canonical, [input]), true, input);
+  }
+  assert.equal(hostAllowed("SUB.MÜNICH.example.", ["xn--mnich-kva.example"]), true);
+  assert.equal(hostAllowed("notmünich.example", ["münich.example"]), false);
+  assert.equal(hostAllowed("127.0.0.2", ["127.0.0.1"]), false);
+  assert.deepEqual(hostsToStore(["Münich.example", "xn--mnich-kva.example"]), ["xn--mnich-kva.example"]);
+  for (const input of ["256.0.0.1", "2001:db8:::", "bad host", "localhost:abc", "-bad.test", "a..b", "https://x@y.org"]) {
+    assert.equal(normalizeHost(input), "", input);
+  }
 });

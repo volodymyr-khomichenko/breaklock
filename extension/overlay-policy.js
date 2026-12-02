@@ -11,10 +11,37 @@
     return "lock";
   }
 
-  function hostListed(hostname, allowHosts) {
-    const name = String(hostname || "").toLowerCase().replace(/^www\./, "");
-    const list = Array.isArray(allowHosts) ? allowHosts : [];
-    return list.some((allow) => allow && (name === allow || name.endsWith(`.${allow}`)));
+  function normalizeHost(value) {
+    if (typeof value !== "string") return "";
+    const input = value.trim();
+    if (!input) return "";
+    const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(input)?.[0];
+    if (scheme && !/^https?:\/\//i.test(scheme)) return "";
+    const authority = input.slice(scheme?.length ?? 0).split(/[/?#]/, 1)[0];
+    if (!authority || /[\s@%\\]/u.test(authority) ||
+        (authority.endsWith(":") && !authority.endsWith("::"))) return "";
+    const bareIpv6 = !scheme && !authority.startsWith("[") && authority.indexOf(":") !== authority.lastIndexOf(":");
+    try {
+      const host = new URL(`http://${bareIpv6 ? `[${authority}]` : authority}`).hostname;
+      if (host.startsWith("[")) return host;
+      const name = host.replace(/\.$/, "").replace(/^www\./, "");
+      return name.length <= 253 &&
+        name.split(".").every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) ? name : "";
+    } catch {
+      return "";
+    }
+  }
+
+  function hostAllowed(pageHost, allowHosts) {
+    const name = normalizeHost(pageHost);
+    if (!name) return false;
+    const list = Array.isArray(allowHosts) ? allowHosts : [allowHosts];
+    return list.some((value) => {
+      const allow = normalizeHost(value);
+      if (!allow) return false;
+      const address = allow.startsWith("[") || /^\d+(?:\.\d+){3}$/.test(allow);
+      return name === allow || (!address && name.endsWith(`.${allow}`));
+    });
   }
 
   function isProtectedUrl(href) {
@@ -42,7 +69,7 @@
     } catch {
       return "ignore";
     }
-    if (hostListed(hostname, allowHosts)) return "ignore";
+    if (hostAllowed(hostname, allowHosts)) return "ignore";
     return overlayAction(phase, endsAt, now, false);
   }
 
@@ -135,6 +162,8 @@
   root.__BREAKLOCK_POLICY__ = {
     overlayAction,
     documentAction,
+    normalizeHost,
+    hostAllowed,
     topFrameOrigin,
     attachConstructableSheet,
     detachConstructableSheet,

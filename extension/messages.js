@@ -1,4 +1,4 @@
-const COMMANDS = new Set(["get", "enable", "disable", "settings", "acknowledge-setup"]);
+const COMMANDS = new Set(["get", "enable", "disable", "settings", "acknowledge-setup", "open-app"]);
 
 function isPlain(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;

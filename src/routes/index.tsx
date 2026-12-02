@@ -8,6 +8,7 @@ import {
   hostAllowed,
   MAX_HOSTS,
   normalize,
+  normalizeHost,
   parseRest,
   pickRest,
   setHosts,
@@ -63,7 +64,7 @@ export const Route = createFileRoute("/")({
 
 const STORAGE_KEY = "breaklock";
 const CHROME_STORE_LISTED = false;
-const EXTENSION_VERSION = "1.3.20";
+const EXTENSION_VERSION = "1.3.21";
 
 function save(state: PhaseState, cue: string, restCue = "") {
   try {
@@ -86,6 +87,7 @@ function Home() {
   const [workDraft, setWorkDraft] = useState<string | null>(null);
   const [breakDraft, setBreakDraft] = useState<string | null>(null);
   const [allowDrafts, setAllowDrafts] = useState<string[] | null>(null);
+  const [invalidHosts, setInvalidHosts] = useState(false);
   const [asking, setAsking] = useState(false);
   const [copied, setCopied] = useState(false);
   const [breakSet, setBreakSet] = useState<BreakSet | null>(null);
@@ -268,6 +270,13 @@ function Home() {
     setState(next);
     if (linkedRef.current) sendSettings(next);
     else save(next, cueRef.current, restRef.current);
+  }
+
+  function saveAllowedHosts(drafts: string[]) {
+    const invalid = drafts.some((value) => value.trim() !== "" && !normalizeHost(value));
+    setInvalidHosts(invalid);
+    setAllowDrafts(invalid ? drafts : null);
+    if (!invalid) persist(setHosts(catchUp(state, Date.now()), drafts));
   }
 
   function step(kind: "work" | "break", delta: number) {
@@ -472,6 +481,8 @@ function Home() {
               <div key={index} className="host">
                 <input
                   aria-label={`Allowed website ${index + 1}`}
+                  aria-invalid={invalidHosts && value.trim() !== "" && !normalizeHost(value)}
+                  aria-describedby="host-error"
                   placeholder="spotify.com"
                   spellCheck={false}
                   autoComplete="off"
@@ -482,6 +493,12 @@ function Home() {
                     next[index] = event.target.value;
                     setAllowDrafts(next);
                   }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      event.currentTarget.blur();
+                    }
+                  }}
                   onBlur={(event) => {
                     const root = event.currentTarget.closest("[data-hosts]");
                     const next = event.relatedTarget;
@@ -489,8 +506,7 @@ function Home() {
                     const current = root
                       ? [...root.querySelectorAll("input")].map((input) => input.value)
                       : hosts;
-                    setAllowDrafts(null);
-                    persist(setHosts(catchUp(state, Date.now()), current));
+                    saveAllowedHosts(current);
                   }}
                 />
                 {value.trim() ? (
@@ -505,8 +521,7 @@ function Home() {
                         ? [...root.querySelectorAll("input")].map((input) => input.value)
                         : hosts;
                       current.splice(index, 1);
-                      setAllowDrafts(null);
-                      persist(setHosts(catchUp(state, Date.now()), current.length ? current : [""]));
+                      saveAllowedHosts(current);
                     }}
                   >
                     ×
@@ -532,6 +547,9 @@ function Home() {
                 + Add website
               </button>
             ) : null}
+            <p id="host-error" className="hint" role="status" hidden={!invalidHosts}>
+              Enter a valid hostname, IP address, or HTTP(S) URL.
+            </p>
           </div>
         </details>
         <section className="panel next" hidden={state.phase !== "work"}>

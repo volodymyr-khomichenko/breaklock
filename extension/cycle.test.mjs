@@ -87,7 +87,7 @@ test("several allowed sites match, lookalikes do not", () => {
     "https://open.spotify.com/track/1",
     "youtube.com",
     "youtube.com",
-    "nope",
+    "not a hostname",
   ]);
   assert.deepEqual(saved.allowHosts, ["open.spotify.com", "youtube.com"]);
   assert.equal(hostAllowed("music.youtube.com", saved.allowHosts), true);

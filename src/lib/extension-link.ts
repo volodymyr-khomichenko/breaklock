@@ -19,13 +19,21 @@ type Runtime = {
   lastError?: { message?: string };
 };
 
+function extensionIdForPage() {
+  const configured = import.meta.env.VITE_BREAKLOCK_EXTENSION_ID?.trim();
+  if (configured) return /^[a-p]{32}$/.test(configured) ? configured : null;
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(globalThis.location?.hostname);
+  return import.meta.env.DEV || local ? EXTENSION_ID : null;
+}
+
 export function sendToExtension(message: unknown): Promise<ExtensionState | null> {
   const runtime = (globalThis as { chrome?: { runtime?: Runtime } }).chrome?.runtime;
-  if (!runtime?.sendMessage) return Promise.resolve(null);
+  const extensionId = extensionIdForPage();
+  if (!extensionId || !runtime?.sendMessage) return Promise.resolve(null);
   return new Promise((resolve) => {
     const deadline = setTimeout(() => resolve(null), 5_000);
     try {
-      runtime.sendMessage(EXTENSION_ID, message, (response) => {
+      runtime.sendMessage(extensionId, message, (response) => {
         clearTimeout(deadline);
         const body = response as ExtensionState | undefined;
         if (runtime.lastError || !body || body.error) resolve(null);

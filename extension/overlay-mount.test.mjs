@@ -110,7 +110,7 @@ async function createDomFixture(context, url, frameContext) {
   );
   await context.addInitScript({ content: `
     (() => {
-      if (!/^https?:$/.test(location.protocol)) return;
+      if (!/^https?:$/.test(location.protocol) && !(window !== top && /^about:(blank|srcdoc)$/.test(location.href))) return;
       const listeners = [];
       Object.defineProperties(chrome, {
         runtime: { value: {
@@ -134,7 +134,7 @@ async function createDomFixture(context, url, frameContext) {
   async function update(next) {
     storage = { ...storage, ...next };
     const frames = context.pages().flatMap((tab) => tab.frames())
-      .filter((frame) => /^https?:/.test(frame.url()));
+      .filter((frame) => /^https?:/.test(frame.url()) || (frame.parentFrame() && /^about:(blank|srcdoc)$/.test(frame.url())));
     await Promise.all(frames.map((frame) => frame.evaluate((state) => {
       globalThis.breaklockFixtureState(state);
     }, next)));
@@ -521,6 +521,70 @@ test("cross-origin Enter cannot submit while a blocked frame awaits authorizatio
   await stop();
   await page.keyboard.press("Enter");
   assert.equal(await draft.evaluate(() => window.submissions), 1);
+});
+
+test("dynamic about:blank and srcdoc frames respect breaks and the allowlist", testOptions, async (t) => {
+  const url = await serve(t, () => "<!doctype html><main>Frame fixtures</main>");
+  const { page, load, start, stop } = await fixture(t, url);
+  await load();
+  async function addFrames() {
+    await page.evaluate(async () => {
+      for (const kind of ["blank", "implicit", "srcdoc"]) {
+        const frame = document.createElement("iframe");
+        frame.id = kind;
+        if (kind === "blank") frame.src = "about:blank";
+        else if (kind === "srcdoc") frame.srcdoc = "<!doctype html><form><input value=draft></form>";
+        const loaded = new Promise((resolve) => frame.addEventListener("load", resolve, { once: true }));
+        document.querySelector("main").append(frame);
+        await loaded;
+        const doc = frame.contentDocument;
+        if (kind !== "srcdoc") {
+          const form = doc.createElement("form");
+          const field = doc.createElement("input");
+          field.value = "draft";
+          form.append(field);
+          doc.body.append(form);
+        }
+        doc.body.dataset.submissions = "0";
+        const form = doc.querySelector("form");
+        form.onsubmit = (event) => {
+          event.preventDefault();
+          doc.body.dataset.submissions = String(Number(doc.body.dataset.submissions) + 1);
+        };
+      }
+    });
+  }
+
+  await start();
+  await page.locator(cover).waitFor();
+  await addFrames();
+  for (const kind of ["blank", "implicit", "srcdoc"]) {
+    const frame = page.frameLocator(`#${kind}`);
+    const input = frame.getByRole("textbox");
+    await input.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("x");
+    assert.equal(await input.inputValue(), "draft");
+    assert.equal(await frame.locator("body").getAttribute("data-submissions"), "0");
+  }
+
+  await stop();
+  for (const kind of ["blank", "implicit", "srcdoc"]) {
+    const frame = page.frameLocator(`#${kind}`);
+    await frame.getByRole("textbox").focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await frame.locator("body").getAttribute("data-submissions"), "1");
+  }
+  await page.evaluate(() => document.querySelector("main").replaceChildren());
+  await start(["127.0.0.1"]);
+  await addFrames();
+  assert.equal(await page.locator(cover).count(), 0);
+  for (const kind of ["blank", "implicit", "srcdoc"]) {
+    const frame = page.frameLocator(`#${kind}`);
+    await frame.getByRole("textbox").focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await frame.locator("body").getAttribute("data-submissions"), "1");
+  }
 });
 
 test("repeated breaks leave site overflow changes intact and exempt allowed and protected pages", testOptions, async (t) => {

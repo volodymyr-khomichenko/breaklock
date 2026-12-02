@@ -1,8 +1,7 @@
 /* global chrome */
-import { formatRemaining } from "./cycle.js";
+import { formatRemaining, normalizeHost } from "./cycle.js";
 import { progressPercent, unlockLabel } from "./break-sets.js";
 import { addHostRow, commitHostEnter, removeHostRow, rowHasRemove, rowsForSaved } from "./hosts.js";
-import { APP_URL } from "./link.js";
 
 const phaseEl = document.querySelector("#phase");
 const timeEl = document.querySelector("#time");
@@ -12,6 +11,7 @@ const setupEl = document.querySelector("#setup");
 const workEl = document.querySelector("#work");
 const breakEl = document.querySelector("#break");
 const hostsEl = document.querySelector("#hosts");
+const hostErrorEl = document.querySelector("#host-error");
 const addHostEl = document.querySelector("#add-host");
 const minutesEl = document.querySelector("#minutes");
 const choiceEl = document.querySelector("#choice");
@@ -35,9 +35,23 @@ let dirty = false;
 let asking = false;
 
 let renderingHosts = false;
+let invalidHostDrafts = null;
 
 function hostList() {
   return [...hostsEl.querySelectorAll("input")].map((input) => input.value);
+}
+
+function validateHosts() {
+  const values = hostList();
+  let invalid = false;
+  for (const input of hostsEl.querySelectorAll("input")) {
+    const bad = input.value.trim() !== "" && !normalizeHost(input.value);
+    input.setAttribute("aria-invalid", String(bad));
+    if (bad) invalid = true;
+  }
+  invalidHostDrafts = invalid ? values : null;
+  hostErrorEl.hidden = !invalid;
+  return !invalid;
 }
 
 function renderHosts(values) {
@@ -55,6 +69,8 @@ function renderHosts(values) {
     input.value = value;
     input.disabled = locked;
     input.setAttribute("aria-label", `Allowed site ${index + 1}`);
+    input.setAttribute("aria-describedby", "host-error");
+    if (invalidHostDrafts && value.trim() && !normalizeHost(value)) input.setAttribute("aria-invalid", "true");
     input.addEventListener("blur", () => {
       if (renderingHosts) return;
       pushSettings();
@@ -62,6 +78,7 @@ function renderHosts(values) {
     input.addEventListener("keydown", (event) => {
       if (event.key !== "Enter") return;
       event.preventDefault();
+      if (!validateHosts()) return;
       const result = commitHostEnter(hostList(), index);
       renderHosts(result.drafts);
       hostsEl.querySelectorAll("input")[result.focus]?.focus();
@@ -143,7 +160,7 @@ function paint() {
   if (document.activeElement !== workEl) workEl.value = String(state.workMinutes);
   if (document.activeElement !== breakEl) breakEl.value = String(state.breakMinutes);
   if (!hostsEl.contains(document.activeElement)) {
-    renderHosts(rowsForSaved(state.allowHosts));
+    renderHosts(invalidHostDrafts ?? rowsForSaved(state.allowHosts));
   } else {
     addHostEl.disabled = locked || hostList().length >= 5;
     for (const input of hostsEl.querySelectorAll("input, button")) input.disabled = locked;
@@ -180,26 +197,8 @@ document.querySelector("#acknowledge-setup").addEventListener("click", () => {
 });
 
 openAppEl.addEventListener("click", () => {
-  void openApp();
+  void chrome.runtime.sendMessage({ type: "open-app" });
 });
-
-async function openApp() {
-  const windows = await chrome.windows.getAll({ populate: true });
-  for (const win of windows) {
-    const tab = (win.tabs || []).find((item) => item.url === APP_URL);
-    if (tab?.id == null || win.id == null) continue;
-    await chrome.windows.update(win.id, { focused: true });
-    await chrome.tabs.update(tab.id, { active: true });
-    return;
-  }
-  await chrome.windows.create({
-    url: APP_URL,
-    type: "popup",
-    width: 420,
-    height: 760,
-    focused: true,
-  });
-}
 
 document.querySelector("#take-break").addEventListener("click", () => {
   asking = false;
@@ -221,7 +220,7 @@ function pushSettings() {
     type: "settings",
     workMinutes: Number(workRaw),
     breakMinutes: Number(breakRaw),
-    allowHosts: hostList(),
+    ...(validateHosts() ? { allowHosts: hostList() } : {}),
   });
 }
 

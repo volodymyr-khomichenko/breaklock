@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { chromium } from "playwright";
 import { preview } from "vite";
+import { normalizeHosts } from "../extension/cycle.js";
 
 const idle = {
   enabled: false, phase: "off", endsAt: null, workMinutes: 30, breakMinutes: 15,
@@ -41,6 +42,7 @@ test("the companion waits for worker confirmation and never restores a demo as a
   const site = await preview({ preview: { host: "127.0.0.1", port: 0 } });
   t.after(() => new Promise((resolve) => site.httpServer.close(resolve)));
   const url = `http://127.0.0.1:${site.httpServer.address().port}/`;
+  assert.equal((await fetch(new URL("api/auth/get-session", url))).status, 404);
   const browser = await launch(t);
   let firstRead;
   let replyToStart;
@@ -121,20 +123,25 @@ test("the companion waits for worker confirmation and never restores a demo as a
   await demo.locator(".timer.live").waitFor();
 });
 
-test("both setup surfaces explain manual reload and lack of verification", { timeout: 25_000 }, async (t) => {
+test("both setup surfaces explain manual reload and show invalid allowlist feedback", { timeout: 25_000 }, async (t) => {
   const site = await preview({ preview: { host: "127.0.0.1", port: 0 } });
   t.after(() => new Promise((resolve) => site.httpServer.close(resolve)));
   const browser = await launch(t);
-  const version = "1.3.20";
+  const { version } = JSON.parse(await readFile(new URL("../extension/manifest.json", import.meta.url), "utf8"));
   const pending = { ...idle, setupRequiredVersion: version };
   for (const popup of [true, false]) {
     let state = pending;
     let acknowledged = 0;
+    let savedLists = 0;
     const page = await openPage(browser, (command) => {
       if (command.type === "acknowledge-setup") {
         assert.equal(command.version, version);
         acknowledged += 1;
         state = idle;
+      }
+      if (command.type === "settings" && command.allowHosts) {
+        savedLists += 1;
+        state = { ...state, allowHosts: normalizeHosts(command.allowHosts) };
       }
       return state;
     });
@@ -160,6 +167,19 @@ test("both setup surfaces explain manual reload and lack of verification", { tim
     await notice.waitFor({ state: "hidden" });
     assert.equal(await page.getByRole("button", { name: "Start session" }).isVisible(), true);
     assert.equal(acknowledged, 1);
+    await page.getByText("Allowed websites (0)", { exact: true }).click();
+    const input = page.getByRole("textbox", { name: popup ? "Allowed site 1" : "Allowed website 1" });
+    await input.fill("bad host");
+    await input.press("Enter");
+    await page.getByText("Enter a valid hostname, IP address, or HTTP(S) URL.", { exact: true }).waitFor();
+    assert.equal(await input.getAttribute("aria-invalid"), "true");
+    assert.equal(await input.inputValue(), "bad host");
+    assert.equal(savedLists, 0);
+    await input.fill("2001:db8::1");
+    await input.press("Enter");
+    await page.getByText("Allowed websites (1)", { exact: true }).waitFor();
+    assert.equal(await input.inputValue(), "[2001:db8::1]");
+    assert.equal(await page.getByText("Enter a valid hostname, IP address, or HTTP(S) URL.").isVisible(), false);
     await page.close();
   }
 });

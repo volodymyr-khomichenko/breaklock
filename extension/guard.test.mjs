@@ -31,6 +31,7 @@ test("the isolated input guard starts before page scripts in all permitted HTTP 
     js: ["overlay-policy.js", "content.js"],
     run_at: "document_start",
     all_frames: true,
+    match_origin_as_fallback: true,
   }]);
 });
 

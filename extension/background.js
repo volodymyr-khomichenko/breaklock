@@ -2,7 +2,7 @@
 import { catchUp, disable, enable, normalize, setHosts, setMinutes } from "./cycle.js";
 import { applyRotation, breakSetFor, breakSetNeedsPersist, snapshotSet } from "./break-sets.js";
 import { planLiveInjection, resumePlan, sessionPlan } from "./guard.js";
-import { APP_ORIGINS } from "./link.js";
+import { APP_ORIGINS, APP_URL, isAppUrl } from "./link.js";
 import { externalSenderAllowed, parseCommand } from "./messages.js";
 
 const KEYS = ["enabled", "workMinutes", "breakMinutes", "phase", "endsAt", "stopAfterBreak", "allowHosts", "allowHost"];
@@ -11,6 +11,7 @@ const installedVersion = chrome.runtime.getManifest().version;
 const setupKey = "setupAcknowledgedVersion";
 
 let chain = Promise.resolve();
+let openingAppWindowId;
 
 function enqueue(task) {
   const run = chain.then(task, task);
@@ -253,6 +254,23 @@ function trustedWebOrigin(sender) {
   return externalSenderAllowed(sender, APP_ORIGINS, chrome.runtime.id);
 }
 
+async function openAppWindow() {
+  const windows = await chrome.windows.getAll({ populate: true });
+  for (const win of windows) {
+    if (win.id == null) continue;
+    const tab = win.tabs?.find((item) => isAppUrl(item.pendingUrl || item.url));
+    const stillOpening = win.id === openingAppWindowId &&
+      (!win.tabs?.length || win.tabs.some((item) =>
+        item.status === "loading" && !item.pendingUrl && (!item.url || item.url === "about:blank")));
+    if (!tab && !stillOpening) continue;
+    if (tab?.id != null) await chrome.tabs.update(tab.id, { active: true });
+    await chrome.windows.update(win.id, { focused: true });
+    return;
+  }
+  const created = await chrome.windows.create({ url: APP_URL, type: "popup", width: 420, height: 760, focused: true });
+  openingAppWindowId = created?.id;
+}
+
 function onCommand(message, sender, sendResponse, external = false) {
   enqueue(async () => {
     if (external && !trustedWebOrigin(sender)) {
@@ -262,6 +280,15 @@ function onCommand(message, sender, sendResponse, external = false) {
     const command = parseCommand(message);
     if (!command) {
       sendResponse({ error: "rejected" });
+      return;
+    }
+    if (command.type === "open-app") {
+      if (external || sender.id !== chrome.runtime.id) {
+        sendResponse({ error: "rejected" });
+        return;
+      }
+      await openAppWindow();
+      sendResponse({ opened: true });
       return;
     }
     const current = await sync();

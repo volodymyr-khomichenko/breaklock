@@ -172,3 +172,34 @@ test("frame authorization uses the live tab and invalidates cached context on na
     message: { type: "breaklock-frame-context-invalidated", url: sender.tab.url, pendingUrl: undefined },
   });
 });
+
+test("concurrent Open App requests reuse the worker's pending window and matching committed tabs", async (t) => {
+  const { chrome, start, request } = workerFixture(t);
+  const windows = [];
+  const focused = [];
+  const active = [];
+  let created = 0;
+  chrome.windows = {
+    getAll: async () => windows,
+    update: async (id, properties) => { focused.push({ id, properties }); },
+    create: async (properties) => {
+      assert.equal(properties.url, "https://breaklock-two.vercel.app/?app=1");
+      created += 1;
+      const win = { id: 23, tabs: [{ id: 42, status: "loading", url: "about:blank" }] };
+      windows.push(win);
+      return win;
+    },
+  };
+  chrome.tabs.update = async (id, properties) => { active.push({ id, properties }); };
+  await start();
+  const open = { type: "open-app" };
+  const popup = { id: chrome.runtime.id };
+  await Promise.all([request(open, false, popup), request(open, false, popup)]);
+  assert.equal(created, 1);
+  assert.deepEqual(focused, [{ id: 23, properties: { focused: true } }]);
+  windows[0].tabs[0] = { id: 42, url: "https://breaklock-two.vercel.app/?from=toolbar&app=%31#session" };
+  await request(open, false, popup);
+  assert.equal(created, 1);
+  assert.deepEqual(active, [{ id: 42, properties: { active: true } }]);
+  assert.deepEqual(await request(open, true, webSender), { error: "rejected" });
+});

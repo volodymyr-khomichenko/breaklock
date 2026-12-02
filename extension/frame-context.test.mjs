@@ -8,7 +8,7 @@ const scripts = ["overlay-policy.js", "content.js"].map((name) =>
 );
 const active = { endsAt: Date.now() + 600_000, allowHosts: [] };
 const blocked = { url: "https://blocked.example/" };
-const frameLocation = { href: "https://frame.example/" };
+const frameLocation = { protocol: "https:", href: "https://frame.example/" };
 
 function frameFixture(initial = {}, ancestorOrigins = []) {
   let data = initial;
