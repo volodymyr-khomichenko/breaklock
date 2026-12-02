@@ -29,7 +29,7 @@ function PrivacyPage() {
         </div>
       </header>
       <h1 className="mt-8 text-3xl font-semibold tracking-tight">Privacy policy</h1>
-      <p className="mt-2 text-muted">Last updated 29 November 2026.</p>
+      <p className="mt-2 text-muted">Last updated 2 December 2026.</p>
       <p className="mt-6">
         Breaklock is a Pomodoro and deep work timer for Chrome, published by Volodymyr Khomichenko. This
         policy describes the extension and the website at{" "}
@@ -58,8 +58,15 @@ function PrivacyPage() {
       </p>
       <p className="mt-2 text-muted">
         A phase change can show a Chrome notification on the device. That text is not sent anywhere. Open
-        App opens this website in a window. The site can read the current timer from the extension only
-        while the extension is installed, and that message stays in the browser.
+        App opens this website in a window. The message between this website and the extension stays in
+        the browser. It is not sent to a server.
+      </p>
+      <p className="mt-2 text-muted">
+        While Breaklock is installed, this website can read the timer, including the allowed website hosts.
+        It can start a session, and it can stop one when a break is not running. It can change the work
+        length, the break length, and the allowed hosts only outside a break. A break cannot be skipped
+        from the website. No other website can send these commands. The extension checks the page’s origin
+        and rejects a command that is not one of those timer actions.
       </p>
 
       <h2 className="mt-8 text-base font-semibold">The website</h2>

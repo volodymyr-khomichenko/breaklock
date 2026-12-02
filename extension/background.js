@@ -1,11 +1,11 @@
 /* global chrome */
 import { catchUp, disable, enable, normalize, setHosts, setMinutes } from "./cycle.js";
 import { applyRotation, breakSetFor, breakSetNeedsPersist, snapshotSet } from "./break-sets.js";
-import { resumePlan, resumeTab, sessionPlan, shouldRedirect, tabPlan } from "./guard.js";
+import { resumePlan, resumeTab, sessionPlan, tabPlan } from "./guard.js";
 import { APP_ORIGINS } from "./link.js";
+import { externalSenderAllowed, parseCommand } from "./messages.js";
 
 const KEYS = ["enabled", "workMinutes", "breakMinutes", "phase", "endsAt", "stopAfterBreak", "allowHosts", "allowHost"];
-const LOCK_URL = () => chrome.runtime.getURL("lock.html");
 
 let chain = Promise.resolve();
 
@@ -112,8 +112,16 @@ async function paint(state) {
   await paintBadge(state);
 }
 
+async function bestEffort(task) {
+  try {
+    await task();
+  } catch {
+    /* A badge, alarm, or notification failure must not stop the lock. */
+  }
+}
+
 function notify(title, message) {
-  chrome.notifications.create("breaklock-phase", {
+  return chrome.notifications.create("breaklock-phase", {
     type: "basic",
     iconUrl: "icons/icon128.png",
     title,
@@ -126,19 +134,22 @@ async function commit(prev, next) {
   const breakRotation = applyRotation(prev.breakRotation, next);
   const stored = { ...next, breakRotation, breakSet: snapshotSet(breakRotation.setId) };
   await chrome.storage.local.set(stored);
-  await paint(stored);
   const motion = sessionPlan(prev.phase, stored.phase);
   if (motion === "inject") {
-    notify("Breaklock", `Sites are closed for ${stored.breakMinutes} min.`);
-    await reinforce();
+    await reinforce(stored.allowHosts, true);
   } else if (motion === "release") {
     await releaseTabs();
-    if (stored.phase === "work") {
-      notify("Back to work", `The next ${stored.workMinutes} min.`);
-    } else {
-      chrome.notifications.clear("breaklock-phase");
-    }
   }
+  await bestEffort(() => paint(stored));
+  await bestEffort(async () => {
+    if (motion === "inject") {
+      await notify("Breaklock", `Sites are closed for ${stored.breakMinutes} min.`);
+    } else if (motion === "release" && stored.phase === "work") {
+      await notify("Back to work", `The next ${stored.workMinutes} min.`);
+    } else if (motion === "release") {
+      await chrome.notifications.clear("breaklock-phase");
+    }
+  });
   return publish({ ...stored, storedBreakSet: stored.breakSet });
 }
 
@@ -154,7 +165,7 @@ async function sync() {
   if (!same(prev, next) || !rotationSame || breakSetNeedsPersist(next, rotation, prev.storedBreakSet)) {
     return commit(prev, next);
   }
-  await paint(next);
+  await bestEffort(() => paint(next));
   return publish(next);
 }
 
@@ -172,13 +183,18 @@ function isOwn(url) {
 async function injectTab(tabId) {
   await chrome.scripting.executeScript({
     target: { tabId },
-    files: ["content.js"],
+    files: ["overlay-policy.js", "content.js"],
     injectImmediately: true,
   });
 }
 
 async function releaseTabs() {
-  const tabs = await chrome.tabs.query({});
+  let tabs = [];
+  try {
+    tabs = await chrome.tabs.query({});
+  } catch {
+    return;
+  }
   await Promise.all(
     tabs.map(async (tab) => {
       if (tab.id == null) return;
@@ -192,7 +208,12 @@ async function releaseTabs() {
 }
 
 async function reinforce(allowHosts = [], skipAllowed = false) {
-  const tabs = await chrome.tabs.query({});
+  let tabs = [];
+  try {
+    tabs = await chrome.tabs.query({});
+  } catch {
+    return;
+  }
   await Promise.all(
     tabs.map(async (tab) => {
       if (tab.id == null) return;
@@ -201,33 +222,19 @@ async function reinforce(allowHosts = [], skipAllowed = false) {
       const action = skipAllowed
         ? resumeTab(url, allowHosts)
         : tabPlan("break", { url, status: "complete" });
-      if (action === "redirect") {
-        try {
-          await chrome.tabs.update(tab.id, { url: LOCK_URL() });
-        } catch {
-          /* internal pages can refuse */
-        }
-        return;
-      }
-      if (action === "inject") {
-        try {
-          await injectTab(tab.id);
-        } catch {
-          /* chrome web store and restricted pages */
-        }
+      if (action === "redirect") return;
+      if (action !== "inject") return;
+      try {
+        await injectTab(tab.id);
+      } catch {
+        /* restricted pages and discarded tabs */
       }
     }),
   );
 }
 
 function trustedWebOrigin(sender) {
-  if (!sender || typeof sender.url !== "string") return false;
-  try {
-    const origin = new URL(sender.url).origin;
-    return APP_ORIGINS.some((pattern) => origin === pattern.replace(/\/\*$/, ""));
-  } catch {
-    return false;
-  }
+  return externalSenderAllowed(sender, APP_ORIGINS, chrome.runtime.id);
 }
 
 function onCommand(message, sender, sendResponse, external = false) {
@@ -236,36 +243,42 @@ function onCommand(message, sender, sendResponse, external = false) {
       sendResponse({ error: "rejected" });
       return;
     }
+    const command = parseCommand(message);
+    if (!command) {
+      sendResponse({ error: "rejected" });
+      return;
+    }
     const current = await sync();
-    if (!message || message.type === "get") {
+    if (command.type === "get") {
       sendResponse(current);
       return;
     }
-    if (message.type === "enable") {
+    if (command.type === "enable") {
       const next = enable(current, Date.now());
       sendResponse(same(current, next) ? current : await commit(current, next));
       return;
     }
-    if (message.type === "disable") {
-      const next = disable(current, Date.now(), message.takeBreak === true);
+    if (command.type === "disable") {
+      const next = disable(current, Date.now(), command.takeBreak === true);
       sendResponse({
         ...(same(current, next) ? current : await commit(current, next)),
         rejected: current.phase === "break",
       });
       return;
     }
-    if (message.type === "settings") {
+    if (command.type === "settings") {
       if (current.phase === "break") {
         sendResponse(current);
         return;
       }
-      let next = setMinutes(current, "work", message.workMinutes);
-      next = setMinutes(next, "break", message.breakMinutes);
-      next = setHosts(next, message.allowHosts);
+      let next = current;
+      if (typeof command.workMinutes === "number") next = setMinutes(next, "work", command.workMinutes);
+      if (typeof command.breakMinutes === "number") next = setMinutes(next, "break", command.breakMinutes);
+      if (Array.isArray(command.allowHosts)) next = setHosts(next, command.allowHosts);
       sendResponse(same(current, next) ? current : await commit(current, next));
       return;
     }
-    sendResponse(current);
+    sendResponse({ error: "rejected" });
   }).catch((error) => {
     sendResponse({ error: String(error) });
   });
@@ -278,30 +291,27 @@ chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) =>
 );
 
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === "phase" || alarm.name === "watch" || alarm.name === "badge") enqueue(() => sync());
+  if (alarm.name !== "phase" && alarm.name !== "watch" && alarm.name !== "badge") return;
+  enqueue(async () => {
+    const state = await sync();
+    if ((alarm.name === "phase" || alarm.name === "watch") && state.phase === "break") {
+      await reinforce(state.allowHosts, true);
+    }
+  });
 });
 
 chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   const url = info.url || tab.pendingUrl || tab.url || "";
   if (isOwn(url)) return;
-  if (info.status !== "loading" && info.status !== "complete" && !shouldRedirect(url)) return;
+  if (info.status !== "loading" && info.status !== "complete") return;
   enqueue(async () => {
     const state = await sync();
-    const action = tabPlan(state.phase, { url, status: info.status || "complete" });
-    if (action === "redirect") {
-      try {
-        await chrome.tabs.update(tabId, { url: LOCK_URL() });
-      } catch {
-        /* ignore */
-      }
-      return;
-    }
-    if (action === "inject") {
-      try {
-        await injectTab(tabId);
-      } catch {
-        /* restricted page */
-      }
+    if (state.phase !== "break") return;
+    if (resumeTab(url, state.allowHosts) !== "inject") return;
+    try {
+      await injectTab(tabId);
+    } catch {
+      /* restricted page */
     }
   });
 });
