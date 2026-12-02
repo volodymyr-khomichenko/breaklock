@@ -10,7 +10,7 @@ const active = { endsAt: Date.now() + 600_000, allowHosts: [] };
 const blocked = { url: "https://blocked.example/" };
 const frameLocation = { href: "https://frame.example/" };
 
-function frameFixture(initial = {}) {
+function frameFixture(initial = {}, ancestorOrigins = []) {
   let data = initial;
   let onMessage;
   let onChanged;
@@ -38,7 +38,7 @@ function frameFixture(initial = {}) {
       onChanged: { addListener(listener) { onChanged = listener; } },
     },
   };
-  const context = { URL, chrome, window, document, location: frameLocation };
+  const context = { URL, chrome, window, document, location: { ...frameLocation, ancestorOrigins } };
   runInNewContext(scripts.join("\n"), context);
   return {
     requests,
@@ -128,4 +128,43 @@ test("an early break honors later authorization and ignores replies invalidated 
   frame.invalidate();
   await frame.reply(4, null);
   assert.equal(frame.keyBlocked(), false);
+});
+
+test("a browser-identified blocked top-level origin closes the worker wait for newly loaded frames", async () => {
+  const frame = frameFixture({ ...active, phase: "break" }, ["https://parent.example", "https://blocked.example"]);
+  assert.equal(frame.requests.length, 1);
+  assert.equal(frame.keyBlocked(), true);
+  await frame.reply(0, blocked);
+  assert.equal(frame.keyBlocked(), true);
+  frame.update({ endsAt: Date.now() - 1 });
+  assert.equal(frame.keyBlocked(), false);
+});
+
+test("pending authorization respects top-level allow-list entries and navigation exemptions", async () => {
+  const frame = frameFixture({ ...active, phase: "work", allowHosts: ["allowed.example"] }, ["https://blocked.example"]);
+  assert.equal(frame.keyBlocked(), false);
+  frame.invalidate({ url: blocked.url, pendingUrl: "https://allowed.example/path" });
+  frame.update({ phase: "break" });
+  assert.equal(frame.keyBlocked(), false);
+  await frame.reply(0, blocked); // Stale result from before the allowed navigation.
+  assert.equal(frame.keyBlocked(), false);
+  await frame.reply(1, { ...blocked, pendingUrl: "https://allowed.example/path" });
+  assert.equal(frame.keyBlocked(), false);
+  frame.invalidate({ url: blocked.url });
+  assert.equal(frame.keyBlocked(), true);
+  await frame.reply(2, null);
+  assert.equal(frame.keyBlocked(), false);
+
+  const allowlisted = frameFixture({ ...active, phase: "break", allowHosts: ["allowed.example"] },
+    ["https://blocked.example", "https://sub.allowed.example"]);
+  assert.equal(allowlisted.keyBlocked(), false);
+  await allowlisted.reply(0, { url: "https://sub.allowed.example/path" });
+  assert.equal(allowlisted.keyBlocked(), false);
+});
+
+test("frames with opaque or path-sensitive top-level origins wait for a worker decision", () => {
+  for (const origin of ["null", "https://chrome.google.com", "https://chromewebstore.google.com", "about:blank"]) {
+    const frame = frameFixture({ ...active, phase: "break" }, [origin]);
+    assert.equal(frame.keyBlocked(), false, origin);
+  }
 });

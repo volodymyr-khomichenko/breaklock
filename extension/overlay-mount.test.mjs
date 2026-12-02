@@ -29,7 +29,7 @@ async function serve(t, render) {
   return `http://127.0.0.1:${server.address().port}`;
 }
 
-async function fixture(t, url) {
+async function fixture(t, url, frameContext) {
   const profile = await mkdtemp(join(tmpdir(), "breaklock-test-"));
   let context;
   t.after(async () => {
@@ -52,7 +52,7 @@ async function fixture(t, url) {
   } catch (cause) {
     throw new Error("Browser fixture could not launch Chromium. Install it through Playwright or set BREAKLOCK_CHROMIUM_PATH.", { cause });
   }
-  if (domFixture) return createDomFixture(context, url);
+  if (domFixture) return createDomFixture(context, url, frameContext);
 
   const worker = context.serviceWorkers()[0] ??
     await context.waitForEvent("serviceworker", { timeout: 8_000 }).catch((cause) => {
@@ -100,9 +100,10 @@ async function fixture(t, url) {
 
 // Content-script-only mode for Chromium installations where managed policy bars
 // unpacked extensions. The normal fixture exercises the actual MV3 service worker.
-async function createDomFixture(context, url) {
+async function createDomFixture(context, url, frameContext) {
   let storage = {};
   await context.exposeBinding("breaklockFixtureRead", () => storage);
+  await context.exposeBinding("breaklockFixtureContext", () => frameContext ? frameContext() : { url });
   const page = await context.newPage();
   const [policy, content] = await Promise.all(
     ["overlay-policy.js", "content.js"].map((name) => readFile(new URL(name, import.meta.url), "utf8")),
@@ -113,7 +114,9 @@ async function createDomFixture(context, url) {
       const listeners = [];
       Object.defineProperties(chrome, {
         runtime: { value: {
-          sendMessage: async () => ({ url: ${JSON.stringify(url)} }),
+          sendMessage: async ({ type }) => type === "breaklock-frame-context"
+            ? globalThis.breaklockFixtureContext()
+            : undefined,
           onMessage: { addListener() {} },
         } },
         storage: { value: {
@@ -487,6 +490,38 @@ for (const kind of ["same-origin", "cross-origin"]) {
     assert.equal((await state()).hits, 1);
   });
 }
+
+test("cross-origin Enter cannot submit while a blocked frame awaits authorization", testOptions, async (t) => {
+  const other = (await serve(t, () => frameMarkup)).replace("127.0.0.1", "localhost");
+  const url = await serve(t, () => `<!doctype html><iframe id="frame" src="${other}"></iframe>`);
+  let resolveRequest;
+  const requested = new Promise((resolve) => { resolveRequest = resolve; });
+  let authorize;
+  const authorization = new Promise((resolve) => { authorize = resolve; });
+  t.after(() => authorize({ url }));
+  const { page, load, start, stop } = await fixture(t, url, () => {
+    resolveRequest();
+    return authorization;
+  });
+  await load();
+  const frame = page.frameLocator("#frame");
+  const draft = frame.locator("#draft");
+  await draft.focus();
+  await start();
+  await page.locator(cover).waitFor();
+  if (domFixture) await requested;
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("End");
+  await page.keyboard.type("x");
+  assert.equal(await draft.evaluate(() => window.submissions), 0);
+  assert.equal(await draft.inputValue(), "iframe draft");
+  authorize({ url });
+  await page.keyboard.press("Enter");
+  assert.equal(await draft.evaluate(() => window.submissions), 0);
+  await stop();
+  await page.keyboard.press("Enter");
+  assert.equal(await draft.evaluate(() => window.submissions), 1);
+});
 
 test("repeated breaks leave site overflow changes intact and exempt allowed and protected pages", testOptions, async (t) => {
   const url = await serve(t, () => `<!doctype html><button id="hit">Click</button><div style="height:300vh"></div>

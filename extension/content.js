@@ -45,7 +45,10 @@
   let observer = null;
   let timers = [];
   let armed = false;
+  const topOrigin = topFrame ? "" : policy.topFrameOrigin(location.ancestorOrigins);
   let frameContext = null;
+  let frameContextDenied = false;
+  let pendingTabUrl = "";
   let screen = null;
   let pointerSink = null;
   let frameContextRequest = null;
@@ -60,10 +63,12 @@
 
   function actionNow(now = Date.now()) {
     if (topFrame) return policy.documentAction(phase, endsAt, now, location.href, allowHosts);
-    if (!frameContext) return "ignore";
-    if (frameContext.pendingUrl &&
-        policy.documentAction(phase, endsAt, now, frameContext.pendingUrl, allowHosts) === "ignore") return "ignore";
-    return policy.documentAction(phase, endsAt, now, frameContext.url, allowHosts);
+    const pendingUrl = frameContext?.pendingUrl || pendingTabUrl;
+    if (pendingUrl && policy.documentAction(phase, endsAt, now, pendingUrl, allowHosts) === "ignore") return "ignore";
+    // This browser-provided origin can settle ordinary host-only policy before
+    // the worker responds. A denial or a path-sensitive origin needs the worker.
+    const url = frameContext?.url || (!frameContextDenied && topOrigin);
+    return policy.documentAction(phase, endsAt, now, url, allowHosts);
   }
 
   function blockInput(event) {
@@ -440,7 +445,7 @@
     }
     if (!topFrame && message?.type === "breaklock-frame-context-invalidated" &&
         (!frameContext || frameContext.url !== message.url || frameContext.pendingUrl !== message.pendingUrl)) {
-      invalidateFrameContext();
+      invalidateFrameContext(message.pendingUrl);
     }
   });
 
@@ -455,11 +460,14 @@
 
   function clearFrameContext() {
     frameContext = null;
+    frameContextDenied = false;
     frameContextRequest = null;
+    pendingTabUrl = "";
   }
 
-  function invalidateFrameContext() {
+  function invalidateFrameContext(pendingUrl = "") {
     clearFrameContext();
+    pendingTabUrl = pendingUrl;
     sync();
   }
 
@@ -472,9 +480,11 @@
       const context = await chrome.runtime.sendMessage({ type: "breaklock-frame-context" });
       if (frameContextRequest !== request) return;
       frameContext = context?.url ? context : null;
+      frameContextDenied = !frameContext;
+      pendingTabUrl = "";
       render();
     } catch {
-      // The frame stays usable when its top-level tab cannot be authorized.
+      // Keep applying the browser-origin policy while the worker is unavailable.
     } finally {
       if (frameContextRequest === request) frameContextRequest = null;
     }

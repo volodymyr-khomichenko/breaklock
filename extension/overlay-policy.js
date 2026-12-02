@@ -46,6 +46,20 @@
     return overlayAction(phase, endsAt, now, false);
   }
 
+  function topFrameOrigin(ancestorOrigins) {
+    // Chromium orders these from the immediate parent to the outermost frame.
+    const origin = ancestorOrigins?.[ancestorOrigins.length - 1];
+    if (!origin) return "";
+    try {
+      const url = new URL(origin);
+      if ((url.protocol !== "http:" && url.protocol !== "https:") ||
+          url.origin !== origin || url.hostname === "chrome.google.com") return "";
+      return origin;
+    } catch {
+      return "";
+    }
+  }
+
   function attachConstructableSheet(target, cssText) {
     const Ctor = typeof CSSStyleSheet === "function" ? CSSStyleSheet : null;
     if (!Ctor || !target || typeof cssText !== "string") return null;
@@ -121,6 +135,7 @@
   root.__BREAKLOCK_POLICY__ = {
     overlayAction,
     documentAction,
+    topFrameOrigin,
     attachConstructableSheet,
     detachConstructableSheet,
     repairConstructableSheet,

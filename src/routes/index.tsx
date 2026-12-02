@@ -63,7 +63,7 @@ export const Route = createFileRoute("/")({
 
 const STORAGE_KEY = "breaklock";
 const CHROME_STORE_LISTED = false;
-const EXTENSION_VERSION = "1.3.19";
+const EXTENSION_VERSION = "1.3.20";
 
 function save(state: PhaseState, cue: string, restCue = "") {
   try {
@@ -71,6 +71,11 @@ function save(state: PhaseState, cue: string, restCue = "") {
   } catch {
     /* private mode */
   }
+}
+
+function standaloneWindow() {
+  return window.matchMedia("(display-mode: standalone)").matches ||
+    (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
 }
 
 function Home() {
@@ -86,7 +91,13 @@ function Home() {
   const [breakSet, setBreakSet] = useState<BreakSet | null>(null);
   const [inWindow, setInWindow] = useState(false);
   const [setupRequiredVersion, setSetupRequiredVersion] = useState<string | null>(null);
-  const [link, setLink] = useState<"unknown" | "on" | "off">("unknown");
+  const [link, setLink] = useState<"unknown" | "on" | "off" | "lost">("unknown");
+  const [starting, setStarting] = useState(false);
+  const [startFailed, setStartFailed] = useState(false);
+  const startInFlight = useRef(false);
+  const startAttempt = useRef(0);
+  const companion = app === "1" || inWindow;
+  const canStart = link === "on" || (link === "off" && !companion);
   const cueRef = useRef("");
   const restRef = useRef("");
   const linkedRef = useRef(false);
@@ -105,6 +116,7 @@ function Home() {
   const showRemote = useCallback((remote: ExtensionState) => {
     const next = catchUp(normalize(remote), Date.now());
     setSetupRequiredVersion(remote.setupRequiredVersion ?? null);
+    if (next.phase !== "off") setStartFailed(false);
     const storedRest = typeof remote.restCue === "string" ? remote.restCue : "";
     restRef.current = next.phase === "break" ? (parseRest(storedRest) ? storedRest : pickRest("")) : "";
     setBreakSet((current) => {
@@ -123,14 +135,20 @@ function Home() {
 
   useEffect(() => {
     let gone = false;
+    let checking = true;
     void sendToExtension({ type: "get" }).then((remote) => {
+      checking = false;
       if (gone) return;
       if (remote) {
         linkedRef.current = true;
         setLink("on");
         showRemote(remote);
       } else {
-        setLink("off");
+        setLink(linkedRef.current ? "lost" : "off");
+        if (linkedRef.current || app === "1" || standaloneWindow()) {
+          setNow(Date.now());
+          return;
+        }
         try {
           const raw = localStorage.getItem(STORAGE_KEY);
           if (raw) {
@@ -181,17 +199,19 @@ function Home() {
       });
     }, 250);
     const poll = window.setInterval(() => {
+      if (checking || startInFlight.current) return;
+      checking = true;
+      const startedBeforePoll = startAttempt.current;
       void sendToExtension({ type: "get" }).then((remote) => {
+        checking = false;
+        if (gone || startedBeforePoll !== startAttempt.current) return;
         if (remote) {
           linkedRef.current = true;
           setLink("on");
           showRemote(remote);
           return;
         }
-        if (linkedRef.current) {
-          linkedRef.current = false;
-          setLink("off");
-        }
+        if (linkedRef.current) setLink("lost");
       });
     }, 1000);
     return () => {
@@ -199,12 +219,12 @@ function Home() {
       window.clearInterval(tick);
       window.clearInterval(poll);
     };
-  }, [showRemote]);
+  }, [app, showRemote]);
 
   useEffect(() => {
     const media = window.matchMedia("(display-mode: standalone)");
     const syncWindow = () => {
-      setInWindow(media.matches || (window.navigator as Navigator & { standalone?: boolean }).standalone === true);
+      setInWindow(standaloneWindow());
     };
     syncWindow();
     media.addEventListener("change", syncWindow);
@@ -272,10 +292,20 @@ function Home() {
       setAsking(true);
       return;
     }
-    if (linkedRef.current) {
+    if (state.phase !== "off" || !canStart || startInFlight.current) return;
+    if (link === "on") {
       if (setupRequiredVersion) return;
+      startAttempt.current += 1;
+      startInFlight.current = true;
+      setStarting(true);
+      setStartFailed(false);
       void sendToExtension({ type: "enable" }).then((remote) => {
-        if (remote) showRemote(remote);
+        startInFlight.current = false;
+        setStarting(false);
+        if (remote && (!remote.rejected || remote.phase === "off")) showRemote(remote);
+        if ((!remote || remote.rejected || remote.phase === "off") && !remote?.setupRequiredVersion) {
+          setStartFailed(true);
+        }
       });
       return;
     }
@@ -340,12 +370,11 @@ function Home() {
     return <BreakScreen set={breakSet} endsAt={state.endsAt} breakMinutes={state.breakMinutes} now={now} />;
   }
 
-  const clean = app === "1" || inWindow;
   const setupPending = link === "on" && !running && setupRequiredVersion;
   const session = (
     <>
       <style>{sessionCss}</style>
-      <div className={clean ? "session-root app" : "session-root"}>
+      <div className={companion ? "session-root app" : "session-root"}>
         <header className="brand">
           <img src="/brand/logo-mark.svg" alt="" />
           Breaklock
@@ -367,8 +396,8 @@ function Home() {
           {setupPending ? (
             <div>
               <h2 className="slogan">One-time setup</h2>
-              <p className="hint">Save your work and reload your open tabs to ensure Breaklock works correctly.</p>
-              <p className="hint">Your tabs will never reload automatically.</p>
+              <p className="hint">Before starting your first session after installing or updating Breaklock, save your work and manually reload your open tabs.</p>
+              <p className="hint">Breaklock never reloads tabs automatically and cannot verify which tabs you reloaded.</p>
               <button
                 type="button"
                 className="action primary"
@@ -397,12 +426,15 @@ function Home() {
             <button
               type="button"
               onClick={toggle}
-              disabled={locked}
+              disabled={locked || (state.phase === "off" && (!canStart || starting))}
               className={state.phase === "off" ? "action primary" : "action secondary"}
             >
-              {state.phase === "off" ? "Start session" : locked ? "Locked" : "Stop session"}
+              {starting ? "Starting…" : state.phase === "off" ? "Start session" : locked ? "Locked" : "Stop session"}
             </button>
           )}
+          {startFailed && !running && !setupPending ? (
+            <p className="hint" role="status">The extension did not confirm the start. Try again when it is connected.</p>
+          ) : null}
         </section>
         {state.phase === "off" ? (
           <section className="panel settings">
@@ -508,7 +540,9 @@ function Home() {
         </section>
         {link === "unknown" ? null : (
           <p className={link === "on" ? "connection" : "connection off"}>
-            {link === "on" ? "Extension connected" : "Extension not connected. Website blocking is not active."}
+            {link === "on" ? "Extension connected" : companion || link === "lost"
+              ? "Connect the extension to start a session."
+              : "Extension not connected. Website blocking is not active."}
           </p>
         )}
         <footer className="footer">DEEP WORK. REAL BREAKS.</footer>
@@ -516,7 +550,7 @@ function Home() {
     </>
   );
 
-  if (clean) {
+  if (companion) {
     return <div className="app-page">{session}</div>;
   }
 
