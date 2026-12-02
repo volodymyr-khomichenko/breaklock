@@ -85,6 +85,59 @@
     return sheet;
   }
 
+  function repairConstructableSheet(target, sheet) {
+    if (!target || !sheet) return false;
+    const current = target.adoptedStyleSheets;
+    const list = current && typeof current.length === "number" ? Array.from(current) : [];
+    if (list.indexOf(sheet) !== -1) return false;
+    target.adoptedStyleSheets = list.concat(sheet);
+    return true;
+  }
+
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const SVG_TAGS = { path: 1, circle: 1, rect: 1, line: 1, polyline: 1, polygon: 1 };
+  const SVG_ATTRS = {
+    d: 1,
+    cx: 1,
+    cy: 1,
+    r: 1,
+    x: 1,
+    y: 1,
+    width: 1,
+    height: 1,
+    rx: 1,
+    ry: 1,
+    fill: 1,
+    stroke: 1,
+    "stroke-width": 1,
+    "stroke-linecap": 1,
+    "stroke-linejoin": 1,
+    points: 1,
+  };
+
+  /** Build icon parts without HTML parsing, so an enforced Trusted Types policy is not required. */
+  function appendSvgParts(document, parent, markup) {
+    if (!document || !parent || typeof markup !== "string" || !markup) return 0;
+    const tagRe = /<([a-zA-Z]+)([^>]*?)\/>/g;
+    let match;
+    let added = 0;
+    while ((match = tagRe.exec(markup))) {
+      const tag = match[1].toLowerCase();
+      if (!SVG_TAGS[tag]) continue;
+      const el = document.createElementNS(SVG_NS, tag);
+      const attrRe = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*"([^"]*)"/g;
+      let attr;
+      while ((attr = attrRe.exec(match[2]))) {
+        const name = attr[1].toLowerCase();
+        if (!SVG_ATTRS[name]) continue;
+        el.setAttribute(name, attr[2]);
+      }
+      parent.appendChild(el);
+      added += 1;
+    }
+    return added;
+  }
+
   function detachConstructableSheet(target, sheet) {
     if (!target || !sheet) return;
     const current = target.adoptedStyleSheets;
@@ -99,5 +152,7 @@
     documentAction,
     attachConstructableSheet,
     detachConstructableSheet,
+    repairConstructableSheet,
+    appendSvgParts,
   };
 })(globalThis);

@@ -82,8 +82,9 @@ function PrivacyPage() {
         “Created with Grok” control, not part of the timer. If the page has a project id, the script asks
         https://app-builder-deployer.grok.com whether that project can be remixed. The request does not
         include cookies and does not include the timer, the allowed websites, or anything stored by
-        Breaklock. When the project can be remixed, the script shows a link to grok.com. Removing it would
-        remove that host control, so it stays.
+        Breaklock. When the project can be remixed, the script shows a link to grok.com. The file is loaded
+        from grok.com, so its contents can change without a Breaklock release. Removing it would remove
+        that host control, so it stays.
       </p>
       <p className="mt-2 text-muted">
         The site is hosted on Vercel. The host receives ordinary connection logs, such as IP address, user

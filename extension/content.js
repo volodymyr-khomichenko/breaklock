@@ -10,39 +10,12 @@
   }
 
   const HOST_ID = "breaklock-lock-host";
-  const SCREEN = `
-        <div class="screen">
-          <header>
-            <strong class="brand"><svg xmlns="http://www.w3.org/2000/svg" class="mark" viewBox="0 0 100 100"><rect x="4" y="4" width="92" height="92" rx="18" fill="#2449D8"/><path d="M34 42V32A16 16 0 0 1 66 32V42" stroke="white" stroke-width="7" fill="none"/><rect x="24" y="40" width="52" height="39" rx="5" fill="white"/><path d="M44 50H34V60M56 50H66V60M34 63V69H44M66 63V69H56" stroke="#2449D8" stroke-width="4" fill="none"/><circle cx="50" cy="60" r="5" fill="#2449D8"/></svg>Breaklock</strong>
-            <span class="status">BREAK IN PROGRESS</span>
-          </header>
-          <main>
-            <section class="timer">
-              <div class="eyebrow">TIME TO RECHARGE</div>
-              <div class="countdown" id="time" role="timer">00:00</div>
-              <div class="track" id="track" role="progressbar" aria-label="Break elapsed" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress"></div></div>
-              <div class="unlock">Screen unlocks at <strong id="unlock"></strong></div>
-            </section>
-            <section class="message">
-              <h1 id="slogan"></h1>
-              <p id="subtitle"></p>
-            </section>
-            <section class="ideas">
-              <h2>Make the most of your break</h2>
-              <div class="cards" id="cards"></div>
-            </section>
-          </main>
-          <footer>DEEP WORK. REAL BREAKS.</footer>
-        </div>`;
   const CSS = `
-          :host { all: initial; display: block; }
+          :host { all: initial; display: block !important; position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; z-index: 2147483647 !important; pointer-events: auto !important; margin: 0 !important; border: 0 !important; padding: 0 !important; background: transparent !important; }
           :root,.screen{--paper:#fff;--mist:#F4F6FA;--ink:#111827;--muted:#526071;--line:#DCE1EA;--accent:#2449D8;font-family:Roboto,Arial,sans-serif;color:var(--ink);background:var(--paper)}*{box-sizing:border-box}body{margin:0}.screen{min-height:100svh;display:flex;flex-direction:column;padding:clamp(20px,3vw,48px)}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:22px;gap:12px}.brand{font-size:22px;letter-spacing:-.6px}.brand span{color:var(--accent)}.status,footer{font-size:11px;letter-spacing:1.6px;color:var(--muted);font-weight:500}main{width:min(100%,1000px);margin:auto;text-align:center;padding:clamp(30px,5vh,70px) 0}.eyebrow{color:var(--accent);font-size:12px;letter-spacing:3px;font-weight:700}.countdown{font-size:clamp(84px,13vw,184px);line-height:1.12;font-weight:700;letter-spacing:-.065em;font-variant-numeric:tabular-nums;white-space:nowrap;margin:10px 0 12px}.track{width:min(100%,360px);height:5px;border-radius:3px;background:var(--line);margin:auto;overflow:hidden}.track>div{height:100%;background:var(--accent);width:14.67%}.unlock{font-size:16px;color:var(--muted);margin-top:18px}.unlock strong{color:var(--ink)}.message{margin:clamp(30px,5vh,64px) 0 34px}.message h1{font-size:clamp(24px,3vw,38px);letter-spacing:-.035em;line-height:1.2;margin:0 0 12px}.message p{font-size:clamp(15px,1.6vw,19px);color:var(--muted);line-height:1.5;margin:0}.ideas{border-top:1px solid var(--line);padding-top:24px}.ideas h2{font-size:12px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);font-weight:500;margin:0 0 20px}.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.activity{background:var(--mist);border-radius:12px;padding:20px;text-align:left;min-height:104px}.activity-head{display:flex;gap:10px;align-items:center;font-size:16px;font-weight:700}.activity svg{width:24px;height:24px;flex:none;stroke:var(--accent);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.activity p{color:var(--muted);font-size:14px;line-height:1.45;margin:12px 0 0}footer{text-align:center;margin-top:12px}.preview{display:flex;gap:12px;justify-content:center;align-items:center;padding:16px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);flex-wrap:wrap}.preview button{font:inherit;background:var(--accent);color:white;border:0;border-radius:4px;padding:8px 14px;cursor:pointer}@media(max-width:600px){.cards{grid-template-columns:1fr;gap:8px}.activity{padding:14px;min-height:auto}.activity p{margin:5px 0 0 34px}.status{font-size:9px;letter-spacing:.7px}.message{margin:28px 0}.screen{padding:20px}.countdown{font-size:clamp(76px,22vw,120px)}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
 .brand{display:flex;align-items:center;gap:10px}.brand .mark{width:28px;height:28px;display:block}.activity{pointer-events:none}
           .screen { height: 100vh; overflow: auto; }
         `;
-
-  const HOST_CSS =
-    "#breaklock-lock-host{position:fixed !important;inset:0 !important;width:100vw !important;height:100vh !important;z-index:2147483647 !important;display:block !important;pointer-events:auto !important;margin:0 !important;border:0 !important;padding:0 !important;background:transparent !important}";
 
   let phase = "off";
   let endsAt = null;
@@ -62,7 +35,8 @@
   let timers = [];
   let armed = false;
   let overflowHeld = null;
-  let hostSheet = null;
+  let shadowRoot = null;
+  let shadowSheet = null;
 
   function format(ms) {
     const total = Math.max(0, Math.ceil(ms / 1000));
@@ -107,14 +81,7 @@
   }
 
   function mountSvg(icon, markup) {
-    if (typeof markup !== "string" || !markup || /<script/i.test(markup)) return;
-    const parsed = new DOMParser().parseFromString(
-      `<svg xmlns="http://www.w3.org/2000/svg">${markup}</svg>`,
-      "image/svg+xml",
-    );
-    const root = parsed.documentElement;
-    if (!root || root.getElementsByTagName("parsererror").length) return;
-    for (const child of [...root.childNodes]) icon.appendChild(document.importNode(child, true));
+    policy.appendSvgParts(document, icon, markup);
   }
 
   function fillCopy() {
@@ -148,9 +115,77 @@
     if (host.parentNode !== parent || parent.lastElementChild !== host) parent.appendChild(host);
   }
 
+  function svgEl(tag, attrs) {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
+    return node;
+  }
+
+  function brandMark() {
+    const mark = svgEl("svg", { class: "mark", viewBox: "0 0 100 100", "aria-hidden": "true" });
+    mark.append(
+      svgEl("rect", { x: "4", y: "4", width: "92", height: "92", rx: "18", fill: "#2449D8" }),
+      svgEl("path", { d: "M34 42V32A16 16 0 0 1 66 32V42", stroke: "white", "stroke-width": "7", fill: "none" }),
+      svgEl("rect", { x: "24", y: "40", width: "52", height: "39", rx: "5", fill: "white" }),
+      svgEl("path", {
+        d: "M44 50H34V60M56 50H66V60M34 63V69H44M66 63V69H56",
+        stroke: "#2449D8",
+        "stroke-width": "4",
+        fill: "none",
+      }),
+      svgEl("circle", { cx: "50", cy: "60", r: "5", fill: "#2449D8" }),
+    );
+    return mark;
+  }
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text) node.textContent = text;
+    return node;
+  }
+
   function screenNode() {
-    const parsed = new DOMParser().parseFromString(SCREEN, "text/html");
-    return parsed.body.firstElementChild;
+    const screen = element("div", "screen");
+    const header = document.createElement("header");
+    const brand = element("strong", "brand");
+    brand.append(brandMark(), document.createTextNode("Breaklock"));
+    header.append(brand, element("span", "status", "BREAK IN PROGRESS"));
+    const timer = element("section", "timer");
+    const time = element("div", "countdown", "00:00");
+    time.id = "time";
+    time.setAttribute("role", "timer");
+    const track = element("div", "track");
+    track.id = "track";
+    track.setAttribute("role", "progressbar");
+    track.setAttribute("aria-label", "Break elapsed");
+    track.setAttribute("aria-valuemin", "0");
+    track.setAttribute("aria-valuemax", "100");
+    track.setAttribute("aria-valuenow", "0");
+    const progress = document.createElement("div");
+    progress.id = "progress";
+    track.append(progress);
+    const unlock = element("div", "unlock", "Screen unlocks at ");
+    const unlockAt = document.createElement("strong");
+    unlockAt.id = "unlock";
+    unlock.append(unlockAt);
+    timer.append(element("div", "eyebrow", "TIME TO RECHARGE"), time, track, unlock);
+    const message = element("section", "message");
+    const slogan = document.createElement("h1");
+    slogan.id = "slogan";
+    const subtitle = document.createElement("p");
+    subtitle.id = "subtitle";
+    message.append(slogan, subtitle);
+    const ideas = element("section", "ideas");
+    const cards = element("div", "cards");
+    cards.id = "cards";
+    ideas.append(element("h2", "", "Make the most of your break"), cards);
+    const main = document.createElement("main");
+    main.append(timer, message, ideas);
+    const footer = document.createElement("footer");
+    footer.textContent = "DEEP WORK. REAL BREAKS.";
+    screen.append(header, main, footer);
+    return screen;
   }
 
   function ensure() {
@@ -162,7 +197,8 @@
       host.setAttribute("aria-modal", "true");
       host.setAttribute("aria-label", "Breaklock");
       const shadow = host.attachShadow({ mode: "closed" });
-      policy.attachConstructableSheet(shadow, CSS);
+      shadowRoot = shadow;
+      shadowSheet = policy.attachConstructableSheet(shadow, CSS);
       const screen = screenNode();
       if (!screen) return;
       shadow.append(screen);
@@ -177,7 +213,7 @@
       host.addEventListener("contextmenu", (event) => event.preventDefault());
     }
     place();
-    if (!hostSheet) hostSheet = policy.attachConstructableSheet(document, HOST_CSS);
+    if (shadowRoot && shadowSheet) policy.repairConstructableSheet(shadowRoot, shadowSheet);
     if (document.documentElement) {
       overflowHeld = policy.lockPageOverflow(document.documentElement.style, overflowHeld);
     }
@@ -204,10 +240,9 @@
     subtitleEl = null;
     cardsEl = null;
     shownSetId = null;
-    if (hostSheet) {
-      policy.detachConstructableSheet(document, hostSheet);
-      hostSheet = null;
-    }
+    if (shadowRoot && shadowSheet) policy.detachConstructableSheet(shadowRoot, shadowSheet);
+    shadowRoot = null;
+    shadowSheet = null;
     if (document.documentElement) {
       overflowHeld = policy.restorePageOverflow(document.documentElement.style, overflowHeld);
     }

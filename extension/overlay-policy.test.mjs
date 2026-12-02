@@ -14,6 +14,8 @@ const {
   documentAction,
   attachConstructableSheet,
   detachConstructableSheet,
+  repairConstructableSheet,
+  appendSvgParts,
 } = sandbox.__BREAKLOCK_POLICY__;
 
 test("the cover stays until the break deadline and not before it", () => {
@@ -139,8 +141,75 @@ test("constructable stylesheets are adopted and removed without a style element"
   }
   const content = readFileSync(new URL("./content.js", import.meta.url), "utf8");
   assert.match(content, /attachConstructableSheet/);
+  assert.match(content, /repairConstructableSheet/);
   assert.doesNotMatch(content, /createElement\("style"\)/);
   assert.doesNotMatch(content, /host\.style\.setProperty/);
+  assert.doesNotMatch(content, /document\.adoptedStyleSheets/);
+  assert.doesNotMatch(content, /DOMParser|innerHTML|insertAdjacentHTML|createContextualFragment/);
+});
+
+test("a page that replaces adopted stylesheets does not drop the overlay sheet", () => {
+  class Sheet {
+    constructor() {
+      this.css = "";
+    }
+    replaceSync(css) {
+      this.css = css;
+    }
+  }
+  sandbox.CSSStyleSheet = Sheet;
+  try {
+    const pageSheet = { id: "page" };
+    const pageDocument = { adoptedStyleSheets: [pageSheet] };
+    const shadow = { adoptedStyleSheets: [] };
+    const sheet = attachConstructableSheet(shadow, ":host{position:fixed}");
+    pageDocument.adoptedStyleSheets = [];
+    assert.equal(pageDocument.adoptedStyleSheets.includes(sheet), false);
+    assert.equal(shadow.adoptedStyleSheets.includes(sheet), true);
+    const foreign = { id: "foreign" };
+    shadow.adoptedStyleSheets = [foreign];
+    assert.equal(repairConstructableSheet(shadow, sheet), true);
+    assert.equal(
+      shadow.adoptedStyleSheets.map((item) => item.id || "overlay").join(","),
+      "foreign,overlay",
+    );
+    assert.equal(repairConstructableSheet(shadow, sheet), false);
+  } finally {
+    delete sandbox.CSSStyleSheet;
+  }
+});
+
+test("icon markup is built without a Trusted Types sink and drops unknown tags", () => {
+  const made = [];
+  const parent = {
+    appendChild(node) {
+      made.push(node);
+    },
+  };
+  const document = {
+    createElementNS(ns, tag) {
+      const attrs = {};
+      return {
+        ns,
+        tag,
+        setAttribute(name, value) {
+          attrs[name] = value;
+        },
+        attrs,
+      };
+    },
+  };
+  const added = appendSvgParts(
+    document,
+    parent,
+    '<path d="M2 2"/><script/><circle cx="1" cy="2" r="3" onclick="alert(1)"/>',
+  );
+  assert.equal(added, 2);
+  assert.equal(made[0].tag, "path");
+  assert.equal(made[0].attrs.d, "M2 2");
+  assert.equal(made[1].tag, "circle");
+  assert.equal(made[1].attrs.onclick, undefined);
+  assert.equal(made.some((node) => node.tag === "script"), false);
 });
 
 test("the content script uses the policy and does not wipe overflow", () => {
