@@ -4,38 +4,11 @@
  * Styles go through constructable stylesheets so a page style-src policy is not weakened.
  */
 (function (root) {
-  const OVERFLOW_PROPS = ["overflow", "overflow-x", "overflow-y"];
-
   function overlayAction(phase, endsAt, now, allowed) {
     if (phase !== "break") return "unlock";
     if (allowed) return "ignore";
     if (typeof endsAt === "number" && Number.isFinite(endsAt) && now >= endsAt) return "unlock";
     return "lock";
-  }
-
-  function readOverflow(style) {
-    return OVERFLOW_PROPS.map((name) => ({
-      name,
-      value: style.getPropertyValue(name),
-      priority: style.getPropertyPriority(name),
-    }));
-  }
-
-  function lockPageOverflow(style, held) {
-    if (!style || held) return held || null;
-    const saved = readOverflow(style);
-    for (const name of OVERFLOW_PROPS) style.setProperty(name, "hidden", "important");
-    return saved;
-  }
-
-  function restorePageOverflow(style, held) {
-    if (!style || !held) return null;
-    const items = Array.isArray(held) ? held : [held];
-    for (const name of OVERFLOW_PROPS) style.removeProperty(name);
-    for (const item of items) {
-      if (item && item.value) style.setProperty(item.name || "overflow", item.value, item.priority || "");
-    }
-    return null;
   }
 
   function hostListed(hostname, allowHosts) {
@@ -147,8 +120,6 @@
 
   root.__BREAKLOCK_POLICY__ = {
     overlayAction,
-    lockPageOverflow,
-    restorePageOverflow,
     documentAction,
     attachConstructableSheet,
     detachConstructableSheet,

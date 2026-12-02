@@ -1,5 +1,4 @@
 /* global chrome */
-/* allowedHere() must match hostAllowed() in cycle.js. */
 (function () {
   const policy = globalThis.__BREAKLOCK_POLICY__;
   const api = globalThis.__BREAKLOCK__ || {};
@@ -10,12 +9,21 @@
   }
 
   const HOST_ID = "breaklock-lock-host";
+  const topFrame = window === window.top;
+  const INPUT_EVENTS = [
+    "keydown", "keypress", "keyup", "beforeinput", "compositionstart", "paste", "cut", "drop", "dragstart",
+    "pointerdown", "pointerup", "mousedown", "mouseup", "click", "auxclick", "dblclick", "contextmenu",
+    "touchstart", "touchmove", "touchend", "wheel",
+  ];
+  const capture = { capture: true, passive: false };
   const CSS = `
           :host { all: initial; display: block !important; position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; max-width: none !important; max-height: none !important; z-index: 2147483647 !important; pointer-events: auto !important; margin: 0 !important; border: 0 !important; padding: 0 !important; background: transparent !important; }
-          :host::backdrop { background: transparent !important; }
           :root,.screen{--paper:#fff;--mist:#F4F6FA;--ink:#111827;--muted:#526071;--line:#DCE1EA;--accent:#2449D8;font-family:Roboto,Arial,sans-serif;color:var(--ink);background:var(--paper)}*{box-sizing:border-box}body{margin:0}.screen{min-height:100svh;display:flex;flex-direction:column;padding:clamp(20px,3vw,48px)}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:22px;gap:12px}.brand{font-size:22px;letter-spacing:-.6px}.brand span{color:var(--accent)}.status,footer{font-size:11px;letter-spacing:1.6px;color:var(--muted);font-weight:500}main{width:min(100%,1000px);margin:auto;text-align:center;padding:clamp(30px,5vh,70px) 0}.eyebrow{color:var(--accent);font-size:12px;letter-spacing:3px;font-weight:700}.countdown{font-size:clamp(84px,13vw,184px);line-height:1.12;font-weight:700;letter-spacing:-.065em;font-variant-numeric:tabular-nums;white-space:nowrap;margin:10px 0 12px}.track{width:min(100%,360px);height:5px;border-radius:3px;background:var(--line);margin:auto;overflow:hidden}.track>div{height:100%;background:var(--accent);width:14.67%}.unlock{font-size:16px;color:var(--muted);margin-top:18px}.unlock strong{color:var(--ink)}.message{margin:clamp(30px,5vh,64px) 0 34px}.message h1{font-size:clamp(24px,3vw,38px);letter-spacing:-.035em;line-height:1.2;margin:0 0 12px}.message p{font-size:clamp(15px,1.6vw,19px);color:var(--muted);line-height:1.5;margin:0}.ideas{border-top:1px solid var(--line);padding-top:24px}.ideas h2{font-size:12px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);font-weight:500;margin:0 0 20px}.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.activity{background:var(--mist);border-radius:12px;padding:20px;text-align:left;min-height:104px}.activity-head{display:flex;gap:10px;align-items:center;font-size:16px;font-weight:700}.activity svg{width:24px;height:24px;flex:none;stroke:var(--accent);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.activity p{color:var(--muted);font-size:14px;line-height:1.45;margin:12px 0 0}footer{text-align:center;margin-top:12px}.preview{display:flex;gap:12px;justify-content:center;align-items:center;padding:16px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);flex-wrap:wrap}.preview button{font:inherit;background:var(--accent);color:white;border:0;border-radius:4px;padding:8px 14px;cursor:pointer}@media(max-width:600px){.cards{grid-template-columns:1fr;gap:8px}.activity{padding:14px;min-height:auto}.activity p{margin:5px 0 0 34px}.status{font-size:9px;letter-spacing:.7px}.message{margin:28px 0}.screen{padding:20px}.countdown{font-size:clamp(76px,22vw,120px)}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
 .brand{display:flex;align-items:center;gap:10px}.brand .mark{width:28px;height:28px;display:block}.activity{pointer-events:none}
-          .screen { height: 100vh; overflow: auto; }
+          .screen { height: 100vh; overflow: auto; overscroll-behavior: contain; }
+          .screen[popover] { position: fixed; inset: 0; width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; border: 0; }
+          .screen::backdrop { background: transparent; pointer-events: none; }
+          :host([data-pass-pointer]), .screen[data-pass-pointer] { pointer-events: none !important; }
         `;
 
   let phase = "off";
@@ -35,13 +43,11 @@
   let observer = null;
   let timers = [];
   let armed = false;
-  let overflowHeld = null;
+  let tabUrl = "";
+  let screen = null;
+  let latestPopover = null;
   let shadowRoot = null;
   let shadowSheet = null;
-  let suspended = null;
-  let restoring = false;
-  const POINTER_EVENTS = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "auxclick", "contextmenu", "touchstart", "touchend"];
-
   function format(ms) {
     const total = Math.max(0, Math.ceil(ms / 1000));
     const minutes = Math.floor(total / 60);
@@ -49,26 +55,17 @@
     return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
   }
 
-  function allowedHere() {
-    const name = location.hostname.toLowerCase().replace(/^www\./, "");
-    return allowHosts.some((allow) => name === allow || name.endsWith(`.${allow}`));
-  }
-
   function actionNow(now = Date.now()) {
-    return policy.documentAction(phase, endsAt, now, location.href, allowHosts);
+    return policy.documentAction(phase, endsAt, now, topFrame ? location.href : tabUrl, allowHosts);
   }
 
-  function blockKeys(event) {
+  function blockInput(event) {
     if (actionNow() !== "lock") return;
-    event.preventDefault();
-    event.stopPropagation();
-  }
-
-  function blockPointer(event) {
-    if (actionNow() !== "lock") return;
-    if (host && (event.target === host || (event.target && host.contains(event.target)))) return;
-    event.preventDefault();
-    event.stopPropagation();
+    // The cover can scroll without forwarding the gesture to the underlying page.
+    const coverScroll = host && event.target === host &&
+      (event.type === "wheel" || event.type === "touchmove");
+    if (!coverScroll) event.preventDefault();
+    event.stopImmediatePropagation();
   }
 
   function progress() {
@@ -120,118 +117,66 @@
     }
   }
 
-  function place() {
-    const parent = document.fullscreenElement || document.documentElement;
-    if (!parent || !host) return;
-    if (host.parentNode !== parent || parent.lastElementChild !== host) parent.appendChild(host);
-  }
-
-  function markLocked(on) {
-    const root = document.documentElement;
-    if (!root) return;
-    if (on) root.dataset.breaklockLock = "1";
-    else delete root.dataset.breaklockLock;
-  }
-
-  function rememberTop(el, kind) {
-    if (!suspended) suspended = [];
-    if (suspended.some((item) => item.el === el)) return;
-    suspended.push({ el, kind });
-  }
-
-  function peelTopLayer(record) {
-    const seen = new Set();
-    for (let i = 0; i < 12; i += 1) {
-      const top = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
-      const dialog = top && top.closest ? top.closest("dialog") : null;
-      if (dialog && dialog !== host && dialog.matches(":modal") && !seen.has(dialog)) {
-        seen.add(dialog);
-        if (record) rememberTop(dialog, "modal");
-        dialog.close();
-        continue;
-      }
-      const popover = top && top.closest ? top.closest("[popover]") : null;
-      if (popover && popover !== host && popover.matches(":popover-open") && !seen.has(popover)) {
-        seen.add(popover);
-        if (record) rememberTop(popover, "popover");
-        popover.hidePopover();
-        continue;
-      }
-      break;
+  function enclosingModal(node) {
+    for (let current = node; current; current = current.getRootNode().host) {
+      const modal = current.closest(":modal");
+      if (modal) return modal;
     }
-    document.querySelectorAll("dialog:modal").forEach((el) => {
-      if (el === host || seen.has(el)) return;
-      seen.add(el);
-      if (record) rememberTop(el, "modal");
-      el.close();
-    });
-    document.querySelectorAll(":popover-open").forEach((el) => {
-      if (el === host || seen.has(el)) return;
-      seen.add(el);
-      if (record) rememberTop(el, "popover");
-      try {
-        el.hidePopover();
-      } catch {
-        /* already hidden */
-      }
-    });
+    return null;
   }
 
-  function promote() {
-    if (!host || typeof host.showPopover !== "function") return;
-    try {
-      if (!host.matches(":popover-open")) host.showPopover();
-    } catch {
-      /* not connected yet */
+  function composedContains(ancestor, node) {
+    for (let current = node; current; current = current.getRootNode().host) {
+      if (ancestor.contains(current)) return true;
     }
+    return false;
   }
 
-  function holdTopLayer() {
-    markLocked(true);
-    const record = suspended == null;
-    if (record) suspended = [];
-    peelTopLayer(record);
-    promote();
-  }
-
-  function restoreTopLayer() {
-    const items = suspended || [];
-    suspended = null;
-    restoring = true;
-    try {
-      for (let i = items.length - 1; i >= 0; i -= 1) {
-        const item = items[i];
-        if (!item.el || !item.el.isConnected) continue;
-        try {
-          if (item.kind === "modal" && !item.el.open) item.el.showModal();
-          else if (item.kind === "popover" && !item.el.matches(":popover-open")) item.el.showPopover();
-        } catch {
-          /* the page removed it or it is already open */
-        }
-      }
-    } finally {
-      restoring = false;
+  function coverPlacement() {
+    // Keep a real click inside the active light-dismiss popover. Chromium processes
+    // light dismiss even if a pointer event is canceled by the input guard.
+    const scopes = [document];
+    let active = document.activeElement;
+    while (active?.shadowRoot?.activeElement) {
+      scopes.push(active.shadowRoot);
+      active = active.shadowRoot.activeElement;
     }
-  }
-
-  function onBeforeToggle(event) {
-    if (restoring || actionNow() !== "lock" || event.target === host || event.newState !== "open") return;
-    if (event.cancelable) event.preventDefault();
-  }
-
-  function onToggle(event) {
-    if (restoring || actionNow() !== "lock" || event.target === host || event.newState !== "open") return;
-    const el = event.target;
-    if (!el || el === host) return;
-    if (el.matches && el.matches("dialog:modal")) el.close();
-    else if (el.hidePopover && el.matches(":popover-open")) {
-      try {
-        el.hidePopover();
-      } catch {
-        /* already hidden */
+    const modal = enclosingModal(active) || enclosingModal(document.elementFromPoint(0, 0)) ||
+      scopes.flatMap((scope) => [...scope.querySelectorAll(":modal")]).at(-1);
+    if (screen.hasAttribute("popover")) {
+      const popovers = scopes.flatMap((scope) => [...scope.querySelectorAll("[popover]:popover-open")])
+        .filter((node) => node.popover !== "manual" && (!modal || enclosingModal(node) === modal));
+      const popover = popovers.includes(latestPopover) ? latestPopover :
+        popovers.find((node) => popovers.every((other) => composedContains(other, node)));
+      if (popover) return { parent: popover, passPointer: false };
+      if (popovers.length > 0) {
+        // The browser does not expose the existing stack order for separately
+        // mounted popovers. Preserve pointer targets when that order is unknown.
+        return { parent: popovers.at(-1), passPointer: true };
       }
     }
-    promote();
+    return { parent: modal || document.fullscreenElement || document.documentElement, passPointer: false };
+  }
+
+  function place(promote = false) {
+    if (!host || !screen) return;
+    const { parent, passPointer } = coverPlacement();
+    if (!parent) return;
+    host.toggleAttribute("data-pass-pointer", passPointer);
+    screen.toggleAttribute("data-pass-pointer", passPointer);
+    if (host.parentNode !== parent) parent.appendChild(host);
+    if (!screen.hasAttribute("popover")) return;
+    if (promote && screen.matches(":popover-open")) screen.hidePopover();
+    if (!screen.matches(":popover-open")) screen.showPopover();
+  }
+
+  function onTopLayerChange(event) {
+    if (actionNow() !== "lock" || event.target === host) return;
+    if (event.type === "toggle") {
+      if (event.target.hasAttribute("popover") && event.target.matches(":popover-open")) latestPopover = event.target;
+      else if (latestPopover === event.target) latestPopover = null;
+    }
+    place(true);
   }
 
   function svgEl(tag, attrs) {
@@ -308,19 +253,18 @@
   }
 
   function ensure() {
-    if (phase !== "break" || allowedHere() || actionNow() !== "lock") return;
-    if (!host || !host.isConnected) {
+    if (actionNow() !== "lock") return;
+    if (!host) {
       host = document.createElement("div");
       host.id = HOST_ID;
-      host.setAttribute("popover", "manual");
       host.setAttribute("role", "dialog");
       host.setAttribute("aria-modal", "true");
       host.setAttribute("aria-label", "Breaklock");
       const shadow = host.attachShadow({ mode: "closed" });
       shadowRoot = shadow;
       shadowSheet = policy.attachConstructableSheet(shadow, CSS);
-      const screen = screenNode();
-      if (!screen) return;
+      screen = screenNode();
+      if (typeof screen.showPopover === "function") screen.popover = "manual";
       shadow.append(screen);
       timeEl = shadow.getElementById("time");
       barEl = shadow.getElementById("progress");
@@ -330,13 +274,9 @@
       subtitleEl = shadow.getElementById("subtitle");
       cardsEl = shadow.getElementById("cards");
       fillCopy();
-      host.addEventListener("contextmenu", (event) => event.preventDefault());
     }
     place();
     if (shadowRoot && shadowSheet) policy.repairConstructableSheet(shadowRoot, shadowSheet);
-    if (document.documentElement) {
-      overflowHeld = policy.lockPageOverflow(document.documentElement.style, overflowHeld);
-    }
     if (timeEl && endsAt != null) {
       timeEl.textContent = format(endsAt - Date.now());
       const pct = progress();
@@ -344,44 +284,24 @@
       if (trackEl) trackEl.setAttribute("aria-valuenow", String(Math.round(pct)));
       if (unlockEl) unlockEl.textContent = unlockText();
     }
-    if (document.fullscreenElement && document.fullscreenElement !== host && document.exitFullscreen) {
-      document.exitFullscreen().catch(() => undefined);
-    }
-    holdTopLayer();
   }
 
   function remove() {
-    const reopen = suspended;
-    suspended = null;
-    restoring = true;
-    try {
-      markLocked(false);
-      if (host && host.matches(":popover-open") && host.hidePopover) host.hidePopover();
-      host?.remove();
-      host = null;
-      timeEl = null;
-      barEl = null;
-      trackEl = null;
-      unlockEl = null;
-      sloganEl = null;
-      subtitleEl = null;
-      cardsEl = null;
-      shownSetId = null;
-      if (shadowRoot && shadowSheet) policy.detachConstructableSheet(shadowRoot, shadowSheet);
-      shadowRoot = null;
-      shadowSheet = null;
-      if (document.documentElement) {
-        overflowHeld = policy.restorePageOverflow(document.documentElement.style, overflowHeld);
-      }
-      suspended = reopen;
-      restoreTopLayer();
-    } finally {
-      restoring = false;
-    }
-  }
-
-  function onFullscreen() {
-    if (phase === "break" && !allowedHere()) ensure();
+    host?.remove();
+    host = null;
+    screen = null;
+    latestPopover = null;
+    timeEl = null;
+    barEl = null;
+    trackEl = null;
+    unlockEl = null;
+    sloganEl = null;
+    subtitleEl = null;
+    cardsEl = null;
+    shownSetId = null;
+    if (shadowRoot && shadowSheet) policy.detachConstructableSheet(shadowRoot, shadowSheet);
+    shadowRoot = null;
+    shadowSheet = null;
   }
 
   function onShow() {
@@ -405,16 +325,14 @@
   function arm() {
     if (armed) return;
     armed = true;
-    window.addEventListener("keydown", blockKeys, true);
-    window.addEventListener("keyup", blockKeys, true);
-    for (const name of POINTER_EVENTS) window.addEventListener(name, blockPointer, true);
-    document.addEventListener("beforetoggle", onBeforeToggle, true);
-    document.addEventListener("toggle", onToggle, true);
+    for (const name of INPUT_EVENTS) window.addEventListener(name, blockInput, capture);
     window.addEventListener("pageshow", onShow);
-    document.addEventListener("fullscreenchange", onFullscreen);
     document.addEventListener("visibilitychange", onShow);
+    if (!topFrame) return;
+    document.addEventListener("toggle", onTopLayerChange, true);
+    document.addEventListener("fullscreenchange", onTopLayerChange);
     observer = new MutationObserver(() => {
-      if (actionNow() === "lock") place();
+      if (actionNow() === "lock" && !host?.isConnected) place();
     });
     if (document.documentElement) watch();
     else document.addEventListener("DOMContentLoaded", watch, { once: true });
@@ -427,17 +345,15 @@
     observer = null;
     for (const id of timers) clearInterval(id);
     timers = [];
-    if (armed) {
-      window.removeEventListener("keydown", blockKeys, true);
-      window.removeEventListener("keyup", blockKeys, true);
-      for (const name of POINTER_EVENTS) window.removeEventListener(name, blockPointer, true);
-      document.removeEventListener("beforetoggle", onBeforeToggle, true);
-      document.removeEventListener("toggle", onToggle, true);
-      window.removeEventListener("pageshow", onShow);
-      document.removeEventListener("fullscreenchange", onFullscreen);
-      document.removeEventListener("visibilitychange", onShow);
-      armed = false;
+    if (!armed) return;
+    for (const name of INPUT_EVENTS) window.removeEventListener(name, blockInput, capture);
+    window.removeEventListener("pageshow", onShow);
+    document.removeEventListener("visibilitychange", onShow);
+    if (topFrame) {
+      document.removeEventListener("toggle", onTopLayerChange, true);
+      document.removeEventListener("fullscreenchange", onTopLayerChange);
     }
+    armed = false;
   }
 
   function release() {
@@ -454,10 +370,11 @@
     if (action === "unlock") {
       const missedDeadline = phase === "break";
       release();
-      if (missedDeadline) poke();
+      if (missedDeadline && topFrame) poke();
       return;
     }
     arm();
+    if (!topFrame) return;
     fillCopy();
     ensure();
   }
@@ -505,8 +422,21 @@
     }
   });
 
+  function refresh() {
+    if (topFrame) {
+      sync();
+      return;
+    }
+    // Keyboard events in a focused frame never reach the top document.
+    // Authorize from the tab URL and use the same locally enforced deadline.
+    chrome.runtime.sendMessage({ type: "breaklock-frame-context" }).then((context) => {
+      tabUrl = context?.url || "";
+      sync();
+    }).catch(() => undefined);
+  }
+
   api.installed = true;
-  api.sync = sync;
+  api.sync = refresh;
   globalThis.__BREAKLOCK__ = api;
-  sync();
+  refresh();
 })();

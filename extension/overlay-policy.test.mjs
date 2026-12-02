@@ -9,8 +9,6 @@ sandbox.globalThis = sandbox;
 vm.runInNewContext(source, sandbox);
 const {
   overlayAction,
-  lockPageOverflow,
-  restorePageOverflow,
   documentAction,
   attachConstructableSheet,
   detachConstructableSheet,
@@ -31,77 +29,6 @@ test("a finished phase unlocks, and an allowed site is not touched", () => {
   assert.equal(overlayAction("off", null, 0, false), "unlock");
   assert.equal(overlayAction("break", 9_000, 1_000, true), "ignore");
   assert.equal(overlayAction("break", 1_000, 9_000, true), "ignore");
-});
-
-function fakeStyle(initial) {
-  const props = new Map(initial);
-  return {
-    getPropertyValue(name) {
-      return props.get(name)?.value || "";
-    },
-    getPropertyPriority(name) {
-      return props.get(name)?.priority || "";
-    },
-    setProperty(name, value, priority) {
-      props.set(name, { value, priority: priority || "" });
-    },
-    removeProperty(name) {
-      props.delete(name);
-    },
-    dump() {
-      return ["overflow", "overflow-x", "overflow-y"].map((name) => [
-        name,
-        props.get(name)?.value || "",
-        props.get(name)?.priority || "",
-      ]);
-    },
-  };
-}
-
-test("overflow shorthand and longhands are restored with their own priorities", () => {
-  const style = fakeStyle([
-    ["overflow", { value: "auto", priority: "" }],
-    ["overflow-x", { value: "scroll", priority: "important" }],
-    ["overflow-y", { value: "visible", priority: "" }],
-  ]);
-  const original = style.dump();
-  const held = lockPageOverflow(style, null);
-  assert.equal(lockPageOverflow(style, held), held);
-  assert.deepEqual(style.dump(), [
-    ["overflow", "hidden", "important"],
-    ["overflow-x", "hidden", "important"],
-    ["overflow-y", "hidden", "important"],
-  ]);
-  assert.equal(restorePageOverflow(style, held), null);
-  assert.deepEqual(style.dump(), original);
-  const again = lockPageOverflow(style, null);
-  restorePageOverflow(style, again);
-  assert.deepEqual(style.dump(), original);
-});
-
-test("an unset overflow is cleared instead of written back", () => {
-  const removed = [];
-  let sets = 0;
-  const style = {
-    getPropertyValue() {
-      return "";
-    },
-    getPropertyPriority() {
-      return "";
-    },
-    setProperty() {
-      sets += 1;
-    },
-    removeProperty(name) {
-      removed.push(name);
-    },
-  };
-  const held = lockPageOverflow(style, null);
-  const lockedWrites = sets;
-  assert.equal(restorePageOverflow(style, held), null);
-  assert.equal(sets, lockedWrites);
-  assert.deepEqual(removed, ["overflow", "overflow-x", "overflow-y"]);
-  assert.equal(restorePageOverflow(style, null), null);
 });
 
 test("a queued blocked URL does not cover the document the tab has moved to", () => {
@@ -215,8 +142,7 @@ test("icon markup is built without a Trusted Types sink and drops unknown tags",
 test("the content script uses the policy and does not wipe overflow", () => {
   const content = readFileSync(new URL("./content.js", import.meta.url), "utf8");
   assert.match(content, /__BREAKLOCK_POLICY__/);
-  assert.match(content, /restorePageOverflow/);
-  assert.doesNotMatch(content, /removeProperty\("overflow"\)/);
+  assert.doesNotMatch(content, /documentElement\.style|restorePageOverflow|lockPageOverflow/);
   assert.match(content, /action === "ignore"/);
   const worker = readFileSync(new URL("./background.js", import.meta.url), "utf8");
   assert.match(worker, /files: \["overlay-policy\.js", "content\.js"\]/);

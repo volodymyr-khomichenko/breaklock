@@ -13,16 +13,14 @@ test("fullscreen ensure is skipped on an allowed host", () => {
 
 test("the fullscreen handler checks the allow-list before ensure", () => {
   const src = readFileSync(new URL("./content.js", import.meta.url), "utf8");
-  const at = src.indexOf("function onFullscreen()");
+  const at = src.indexOf("function onTopLayerChange(");
   assert.ok(at > 0);
-  const body = src.slice(at, src.indexOf("function onShow()"));
-  assert.match(body, /allowedHere\(\)/);
-  assert.match(body, /ensure\(\)/);
-  assert.doesNotMatch(body, /if \(phase === "break"\) ensure\(\)/);
+  const body = src.slice(at, src.indexOf("function svgEl", at));
+  assert.ok(body.indexOf('actionNow() !== "lock"') < body.indexOf("place(true)"));
   const ensureAt = src.indexOf("function ensure()");
   const ensureBody = src.slice(ensureAt, src.indexOf("function remove()"));
-  assert.match(ensureBody, /allowedHere\(\)/);
-  assert.ok(ensureBody.indexOf("allowedHere()") < ensureBody.indexOf("exitFullscreen"));
+  assert.match(ensureBody, /if \(actionNow\(\) !== "lock"\) return/);
+  assert.doesNotMatch(src, /exitFullscreen/);
 });
 
 test("nothing is injected while the timer is off or working", () => {

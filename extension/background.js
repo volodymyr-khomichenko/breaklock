@@ -181,20 +181,16 @@ function isOwn(url) {
 }
 
 async function injectTab(tabId) {
-  try {
-    await chrome.scripting.executeScript({
-      target: { tabId },
-      files: ["top-layer.js"],
-      world: "MAIN",
-    });
-  } catch {
-    /* the tab can reject a main-world injection */
-  }
-  await chrome.scripting.executeScript({
-    target: { tabId },
+  const script = {
     files: ["overlay-policy.js", "content.js"],
     injectImmediately: true,
-  });
+  };
+  try {
+    await chrome.scripting.executeScript({ ...script, target: { tabId, allFrames: true } });
+  } catch {
+    // Some documents cannot be scripted. The top-level cover still applies.
+    await chrome.scripting.executeScript({ ...script, target: { tabId } });
+  }
 }
 
 async function injectIfEligible(tabId, allowHosts) {
@@ -299,7 +295,15 @@ function onCommand(message, sender, sendResponse, external = false) {
   return true;
 }
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => onCommand(message, sender, sendResponse, false));
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "breaklock-frame-context") {
+    const eligible = sender.id === chrome.runtime.id && sender.frameId > 0 &&
+      planLiveInjection("break", sender.tab, []) === "inject";
+    sendResponse(eligible ? { url: sender.tab.url } : null);
+    return false;
+  }
+  return onCommand(message, sender, sendResponse, false);
+});
 chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) =>
   onCommand(message, sender, sendResponse, true),
 );
