@@ -8,7 +8,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
-const extension = fileURLToPath(new URL(".", import.meta.url));
+const extension = process.env.BREAKLOCK_EXTENSION_DIR || fileURLToPath(new URL(".", import.meta.url));
 const cover = "#breaklock-lock-host";
 const testOptions = { timeout: 40_000 };
 const domFixture = process.env.BREAKLOCK_DOM_FIXTURE === "1";

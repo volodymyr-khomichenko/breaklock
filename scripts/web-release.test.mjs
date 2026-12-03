@@ -183,3 +183,21 @@ test("both setup surfaces explain manual reload and show invalid allowlist feedb
     await page.close();
   }
 });
+
+test("the published privacy route discloses extension storage, tab eligibility and the hosted script", { timeout: 15_000 }, async (t) => {
+  const site = await preview({ preview: { host: "127.0.0.1", port: 0 } });
+  t.after(() => new Promise((resolve) => site.httpServer.close(resolve)));
+  const browser = await launch(t);
+  const page = await browser.newPage();
+  await page.goto(`http://127.0.0.1:${site.httpServer.address().port}/privacy`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("heading", { name: "Privacy policy" }).waitFor();
+  for (const disclosure of [
+    /extension version for which you acknowledged the save-and-reload notice/,
+    /current and pending tab addresses.*check eligibility during focus/,
+    /companion can read session status and the allowlist/,
+    /standalone demo.*browser local storage/,
+    /website's browser context.*extension messaging available to that origin/,
+  ]) {
+    assert.equal(await page.getByText(disclosure).isVisible(), true, String(disclosure));
+  }
+});
