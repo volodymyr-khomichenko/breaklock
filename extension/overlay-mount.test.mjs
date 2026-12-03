@@ -106,7 +106,7 @@ async function createDomFixture(context, url, frameContext) {
   await context.exposeBinding("breaklockFixtureContext", () => frameContext ? frameContext() : { url });
   const page = await context.newPage();
   const [policy, content] = await Promise.all(
-    ["overlay-policy.js", "content.js"].map((name) => readFile(new URL(name, import.meta.url), "utf8")),
+    ["overlay-policy.js", "content.js"].map((name) => readFile(join(extension, name), "utf8")),
   );
   await context.addInitScript({ content: `
     (() => {
@@ -585,6 +585,71 @@ test("dynamic about:blank and srcdoc frames respect breaks and the allowlist", t
     await page.keyboard.press("Enter");
     assert.equal(await frame.locator("body").getAttribute("data-submissions"), "1");
   }
+});
+
+test("document-written about:blank editors preserve drafts and block input across breaks", testOptions, async (t) => {
+  const url = await serve(t, () => "<!doctype html><main>Document-written editor fixtures</main>");
+  const { page, load, start, stop } = await fixture(t, url);
+  await load();
+
+  async function writeEditor(id, immediate = false) {
+    await page.evaluate(async ({ id, immediate }) => {
+      let frame = document.getElementById(id);
+      if (!frame) {
+        frame = document.createElement("iframe");
+        frame.id = id;
+        if (!immediate) frame.src = "about:blank";
+        const loaded = immediate ? null : new Promise((resolve) =>
+          frame.addEventListener("load", resolve, { once: true }));
+        document.querySelector("main").append(frame);
+        if (loaded) await loaded;
+      }
+      const doc = frame.contentDocument;
+      doc.open();
+      doc.write('<!doctype html><form data-submissions="0" data-keys="0"><input value="draft"><button>Submit</button></form>');
+      doc.close();
+      const form = doc.querySelector("form");
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        form.dataset.submissions = String(Number(form.dataset.submissions) + 1);
+      });
+      form.addEventListener("keydown", () => {
+        form.dataset.keys = String(Number(form.dataset.keys) + 1);
+      });
+    }, { id, immediate });
+    return page.frameLocator(`#${id}`).getByRole("textbox");
+  }
+
+  async function checkEditor(input, locked) {
+    await input.focus();
+    await page.keyboard.press("End");
+    await page.keyboard.type("x");
+    await page.keyboard.insertText("y");
+    await page.keyboard.press("Enter");
+    const data = await input.evaluate((element) => ({
+      value: element.value,
+      focused: element === element.ownerDocument.activeElement,
+      submissions: element.form.dataset.submissions,
+      keys: element.form.dataset.keys,
+    }));
+    assert.deepEqual(data, { value: locked ? "draft" : "draftxy", focused: true,
+      submissions: locked ? "0" : "1", keys: locked ? "0" : "3" });
+  }
+
+  const existing = await writeEditor("existing");
+  await existing.focus();
+  await start();
+  await page.locator(cover).waitFor();
+  await checkEditor(existing, true);
+  await checkEditor(await writeEditor("new-frame"), true);
+  await checkEditor(await writeEditor("immediate-frame", true), true);
+  await checkEditor(await writeEditor("existing"), true);
+  await stop();
+  await checkEditor(existing, false);
+
+  await start(["127.0.0.1"]);
+  assert.equal(await page.locator(cover).count(), 0);
+  await checkEditor(await writeEditor("allowed"), false);
 });
 
 test("repeated breaks leave site overflow changes intact and exempt allowed and protected pages", testOptions, async (t) => {

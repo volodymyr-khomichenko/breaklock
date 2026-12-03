@@ -87,7 +87,7 @@ function serveGrokPwa(middlewares) {
  * content-encoded: under `vite preview` the compression middleware can hand
  * this wrapper gzipped bytes, which must pass through untouched.
  */
-function wrapHtmlResponses(middlewares, cwd) {
+function wrapHtmlResponses(middlewares, cwd, allowGrokExtensions) {
   middlewares.use((req, res, next) => {
     const rawUrl = req.url ?? "";
     const pathOnly = rawUrl.split("?", 1)[0] ?? "";
@@ -108,6 +108,7 @@ function wrapHtmlResponses(middlewares, cwd) {
     const injector = createHeadInjector({
       host,
       cwd,
+      allowGrokExtensions,
     });
     let mode = null; // null = undecided, "inject" | "passthrough"
 
@@ -156,10 +157,12 @@ function wrapHtmlResponses(middlewares, cwd) {
 
 export function grokPwaPlugin() {
   let root = process.cwd();
+  let isBuild = false;
   return {
     name: "app-builder:grok-pwa",
     configResolved(config) {
       root = config.root;
+      isBuild = config.command === "build";
     },
     resolveId(id) {
       if (id === GROK_OG_IDENTITY_ID) return `\0${GROK_OG_IDENTITY_ID}`;
@@ -172,13 +175,14 @@ export function grokPwaPlugin() {
       return injectGrokPwaHead(html, {
         host: process.env.VITE_PUBLIC_HOSTNAME ?? "",
         cwd: root,
+        allowGrokExtensions: !isBuild,
       });
     },
     configureServer(server) {
       // Registered directly (not in a returned post-hook) so both run BEFORE
       // TanStack Start's SSR middleware, like the auth-popup plugin.
       serveGrokPwa(server.middlewares);
-      wrapHtmlResponses(server.middlewares, root);
+      wrapHtmlResponses(server.middlewares, root, true);
     },
     configurePreviewServer(server) {
       serveGrokPwa(server.middlewares);
@@ -186,7 +190,7 @@ export function grokPwaPlugin() {
       // the post-hooks, and the injector must wrap AFTER compression so it
       // sees plaintext HTML (compression then compresses the injected output).
       return () => {
-        wrapHtmlResponses(server.middlewares, root);
+        wrapHtmlResponses(server.middlewares, root, false);
       };
     },
   };

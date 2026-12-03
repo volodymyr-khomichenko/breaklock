@@ -13,7 +13,7 @@ export function isAppUrl(value) {
     const url = new URL(value);
     const modes = url.searchParams.getAll("app");
     return APP_ORIGINS.includes(`${url.origin}/*`) && url.pathname === "/" &&
-      modes.length === 1 && modes[0] === "1";
+      modes.length === 1 && (modes[0] === "1" || modes[0] === '"1"');
   } catch {
     return false;
   }

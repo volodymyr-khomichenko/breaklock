@@ -18,10 +18,12 @@ test("Open App matches the companion route independently of other query paramete
   for (const url of [
     APP_URL, "https://breaklock-two.vercel.app?source=popup&app=%31#session",
     "https://breaklock-volodymyrkhomichenko.vercel.app/?app=1&utm_medium=test",
+    "https://breaklock-volodymyrkhomichenko.vercel.app/?source=popup&app=%221%22#session",
   ]) assert.equal(isAppUrl(url), true, url);
   for (const url of [
     "https://breaklock-two.vercel.app/", "https://breaklock-two.vercel.app/support?app=1",
     "https://breaklock-two.vercel.app/?app=1&app=2", "https://breaklock-two.vercel.app.fake/?app=1",
+    "https://breaklock-two.vercel.app/?app=%221%22&app=1", "https://breaklock-two.vercel.app/?app=%222%22",
     "http://breaklock-two.vercel.app/?app=1", "about:blank",
   ]) assert.equal(isAppUrl(url), false, url);
 });

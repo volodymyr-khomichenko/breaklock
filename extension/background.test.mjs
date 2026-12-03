@@ -201,5 +201,14 @@ test("concurrent Open App requests reuse the worker's pending window and matchin
   await request(open, false, popup);
   assert.equal(created, 1);
   assert.deepEqual(active, [{ id: 42, properties: { active: true } }]);
+  windows[0].tabs[0] = {
+    id: 42, url: "https://breaklock-two.vercel.app/", status: "loading",
+    pendingUrl: "https://breaklock-two.vercel.app/?from=toolbar&app=%221%22#session",
+  };
+  await Promise.all([request(open, false, popup), request(open, false, popup)]);
+  windows[0].tabs[0] = { id: 42, url: windows[0].tabs[0].pendingUrl, status: "complete" };
+  await request(open, false, popup);
+  assert.equal(created, 1);
+  assert.deepEqual(active.map(({ id }) => id), [42, 42, 42, 42]);
   assert.deepEqual(await request(open, true, webSender), { error: "rejected" });
 });

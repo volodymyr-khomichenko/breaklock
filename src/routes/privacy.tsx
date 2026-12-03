@@ -71,15 +71,9 @@ function PrivacyPage() {
       </p>
       <p className="mt-2 text-muted">
         Vercel serves the website and receives ordinary request information such as your IP address,
-        browser details, and the requested URL. The site can also load the Created with Grok script from
-        grok.com. Loading it makes a separate request to Grok. Where a Grok project identifier is
-        configured, the script may use that identifier to check whether remixing is available.
-      </p>
-      <p className="mt-2 text-muted">
-        The Grok script is maintained separately and can change between Breaklock releases. It runs
-        in the website's browser context, where scripts can access that origin's page and browser
-        storage and can use the extension messaging available to that origin. This is distinct from
-        the extension's local storage on your device.
+        browser details, and the requested URL. The public Breaklock website serves its scripts from
+        its own origin. Only the two companion origins listed above have access to the extension's
+        website messaging.
       </p>
 
       <h2 className="mt-8 text-base font-semibold">Permissions</h2>

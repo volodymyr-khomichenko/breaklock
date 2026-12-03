@@ -10,10 +10,10 @@
 
   const HOST_ID = "breaklock-lock-host";
   const topFrame = window === window.top;
+  const inheritedFrame = !topFrame && /^about:(blank|srcdoc)$/.test(location.href);
   // Chrome's origin fallback also matches blob:, data:, and filesystem:.
   // Limit Breaklock to HTTP(S) documents and the inherited frames it supports.
-  if (!/^https?:$/.test(location.protocol) &&
-      (topFrame || (location.href !== "about:blank" && location.href !== "about:srcdoc"))) return;
+  if (!/^https?:$/.test(location.protocol) && !inheritedFrame) return;
   const EARLY_EVENTS = [
     "keydown", "keypress", "keyup", "beforeinput", "compositionstart", "paste", "cut",
     "pointerdown", "pointerup", "click", "gotpointercapture", "lostpointercapture",
@@ -350,12 +350,16 @@
     place();
   }
 
-  function arm() {
-    if (armed) return;
-    armed = true;
+  function installBreakInputGuards() {
     for (const name of BREAK_EVENTS) window.addEventListener(name, blockInput, capture);
     window.addEventListener("pageshow", onShow);
     document.addEventListener("visibilitychange", onShow);
+  }
+
+  function arm() {
+    if (armed) return;
+    armed = true;
+    installBreakInputGuards();
     if (!topFrame) return;
     document.addEventListener("toggle", onTopLayerChange, true);
     document.addEventListener("fullscreenchange", onTopLayerChange);
@@ -494,15 +498,23 @@
     }
   }
 
-  if (!topFrame) {
-    window.addEventListener("pageshow", (event) => {
-      if (event.persisted) invalidateFrameContext();
-    });
+  function onFrameShow(event) {
+    if (event.persisted) invalidateFrameContext();
   }
 
-  // Installed at document_start in the isolated world. Retain registration
-  // order across breaks, with only a phase check on ordinary unlocked input.
-  for (const name of EARLY_EVENTS) window.addEventListener(name, blockInput, capture);
+  function installInputGuards() {
+    // Register at document_start. Chrome deduplicates registrations by identity.
+    for (const name of EARLY_EVENTS) window.addEventListener(name, blockInput, capture);
+    if (!topFrame) window.addEventListener("pageshow", onFrameShow);
+    if (inheritedFrame && armed) installBreakInputGuards();
+  }
+
+  installInputGuards();
+  if (inheritedFrame) {
+    // document.open() clears window/document listeners but keeps the Document
+    // and its mutation observers. Re-arm when the document tree is replaced.
+    new MutationObserver(installInputGuards).observe(document, { childList: true });
+  }
   api.installed = true;
   api.sync = sync;
   globalThis.__BREAKLOCK__ = api;

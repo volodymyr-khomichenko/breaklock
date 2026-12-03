@@ -5,6 +5,7 @@ import test from "node:test";
 import { chromium } from "playwright";
 import { preview } from "vite";
 import { normalizeHosts } from "../extension/cycle.js";
+import { APP_ORIGINS } from "../extension/link.js";
 
 const idle = {
   enabled: false, phase: "off", endsAt: null, workMinutes: 30, breakMinutes: 15,
@@ -184,7 +185,7 @@ test("both setup surfaces explain manual reload and show invalid allowlist feedb
   }
 });
 
-test("the published privacy route discloses extension storage, tab eligibility and the hosted script", { timeout: 15_000 }, async (t) => {
+test("the privacy route discloses extension storage, tab eligibility and companion access", { timeout: 15_000 }, async (t) => {
   const site = await preview({ preview: { host: "127.0.0.1", port: 0 } });
   t.after(() => new Promise((resolve) => site.httpServer.close(resolve)));
   const browser = await launch(t);
@@ -196,8 +197,29 @@ test("the published privacy route discloses extension storage, tab eligibility a
     /current and pending tab addresses.*check eligibility during focus/,
     /companion can read session status and the allowlist/,
     /standalone demo.*browser local storage/,
-    /website's browser context.*extension messaging available to that origin/,
+    /public Breaklock website serves its scripts from its own origin.*companion origins/,
   ]) {
     assert.equal(await page.getByText(disclosure).isVisible(), true, String(disclosure));
+  }
+});
+
+test("the production handler excludes remotely hosted JavaScript on both connected origins", async () => {
+  const output = new URL("../.vercel/output/functions/__server.func/index.mjs", import.meta.url);
+  const { default: handler } = await import(output.href);
+  for (const pattern of APP_ORIGINS) {
+    const origin = new URL(pattern).origin;
+    for (const path of ["/", "/?source=popup&app=%221%22", "/privacy", "/support", "/?install=1&platform=ios"]) {
+      const request = new Request(origin + path, {
+        headers: { accept: "text/html", "x-forwarded-host": "breaklock-preview.grok.me" },
+      });
+      const response = await handler.fetch(request, {});
+      assert.equal(response.status, 200, request.url);
+      const html = await response.text();
+      assert.doesNotMatch(html, /<script\b[^>]*\bsrc\s*=\s*["'](?:https?:)?\/\//i, request.url);
+      assert.doesNotMatch(html, /\/grok-app-builder\/extensions\.js/i, request.url);
+      if (!path.includes("install=")) assert.match(html, /rel="manifest"/, request.url);
+    }
+    const response = await handler.fetch(new Request(origin + "/api/auth/get-session"), {});
+    assert.equal(response.status, 404);
   }
 });

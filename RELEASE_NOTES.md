@@ -1,69 +1,71 @@
-# Breaklock 1.3.22 release candidate
+# Breaklock 1.3.23 release candidate
 
-## Primary QA — FAIL, release on hold
+Developer handoff for GPT QA Lead. Codex (GPT-6) verified the 1.3.22 baseline at `c43aaf1a331b05b354cdf8797c7650121b1d4e2b` against GitHub before making the changes. The candidate is on `release/1.3.23-release-blockers`. Release remains on hold.
 
-Codex (GPT-6) checked out and verified the 1.3.21 baseline at `957135f77a7b15446ee1d9c3f94eb0a0e9a5a289`. Version 1.3.22 updates the Privacy Policy to describe tab address checks, local setup acknowledgment, companion messaging, and hosted scripts. It makes the template tests portable and adds a browser test for the new policy. Extension runtime code and permissions match the baseline. The manifest version advances for the new candidate.
+## Blocker status
+
+| Finding | Result |
+| --- | --- |
+| D2-R, High / P1 | Guard restoration implemented. The reproduced typing and default-submit failure now passes against scripts from the exact Store ZIP in Chromium fixture mode. Native MV3 and the synchronous Window-handler case still gate closure. |
+| SEC-01, High | Remote Grok JavaScript removed from generated production HTML. Extension messaging still trusts the same two HTTPS origins and the same timer command set. Live deployment verification is pending. |
+| D5, Medium | Fixed in automated worker tests. Open App recognizes both `app=1` and the router’s `app=%221%22` form. Reuse is covered for rapid clicks, committed and pending URLs, additional query parameters, and fragments. Native window behavior is not tested here. |
+| D3 / R-1, Medium | Open. The exact candidate reproduced one early submission from a blocked opaque frame under a simulated delayed worker reply. |
+| Better Auth | Current Critical and High advisories require features absent from the verified build. Hosted configuration is not tested. No dependency versions changed. |
+
+D2-R restores Breaklock’s own input listeners when an inherited `about:blank` or `about:srcdoc` document replaces its root. The observer watches direct document children and leaves editor content, focus, selection and site methods alone. The regression uses an already focused editor populated before a break, a new frame written after its load event, an initial empty frame written immediately after insertion, and an existing editor rewritten during the break. It checks typed text, direct text insertion, Enter, focus, submissions, unlock, and an allowlisted page. On 1.3.22 the first editor received three keydowns, changed its draft to `draftxy`, and submitted once. On 1.3.23 the blocked fixture kept `draft` and recorded zero keydowns and submissions.
+
+**D2-R capture-order limitation.** A separate Chromium fixture registered a capturing `window` keydown handler synchronously after `document.open()` / `write()` / `close()`. During a break, typing left the draft intact, but that handler ran first and caused one disposable submission on Enter. Chrome removes the original listeners when the site opens the document. Restoration after the DOM change cannot put those listeners ahead of callbacks registered in the same task. No safe minimal fix for this ordering was verified. The native audit must include this handler case. Keep D2-R open until the release gate is resolved.
+
+SEC-01 leaves PWA metadata and the development Grok integration in place. Both production rendering paths omit the remote script, including when `VITE_GROK_EXTENSIONS=1`. A direct test of the generated Nitro handler verified both manifest origins on the landing page, companion route, Privacy Policy, support page and install tutorial. It also checked that no document included a remote script tag when given a different forwarded host. The Privacy Policy now describes the production script setup.
+
+## Developer verification
 
 | Check | Result |
 | --- | --- |
-| Extension tests, including Chromium DOM fixtures | 63 passed |
-| Web and popup browser tests with mocked extension messaging | 3 passed |
+| Extension tests, including Chromium DOM fixtures with scripts extracted from the Store ZIP | 64 passed |
+| Web and popup browser fixtures and generated production handler | 4 passed |
 | TypeScript tests | 59 passed |
-| Template and build-tool tests | 196 passed, 4 skipped |
-| Build, typecheck and ZIP integrity | Passed |
+| Template and build-tool tests | 197 passed, 4 skipped |
+| Production build, typecheck, Store ZIP integrity | Passed |
 | Lint | 0 errors, 1 existing `react-hooks/exhaustive-deps` warning in `src/routes/index.tsx` |
-| Native Chrome with the exact Store ZIP | **NOT TESTED** |
+| Native Chrome, real MV3 service worker, install and update | **NOT TESTED** |
 
-Four of the eight inherited failures now pass with isolated application environment fixtures. The other four require Grok skill documents missing from this checkout. Their assertions remain active when those documents are present. Assertions against the tracked `AGENTS.md` ran and passed.
+The four skipped checks require Grok skill documents absent from this checkout. The build used no external database. Managed Chromium 156.0.8078.79 blocked the unpacked worker when the exact Store ZIP was tried. The native regression stopped at worker startup. Browser policy was left in place.
 
-The local production build returned HTTP 200 for all 40 measured requests across the landing page, companion, Privacy Policy and support page. The slowest warm route median was 7.5 ms. These loopback measurements cover server response only. Native extension timing and hosted performance are **NOT TESTED**. The local migration step skipped because no external database was configured.
+[Store ZIP](public/breaklock-1.3.23-cws.zip) · 43,423 bytes · 31 files · SHA-256 `6f84662556a705ad1c59d52ef06ebdb28c70437cdc8adaeee5670519e3abaca5`. The root MV3 manifest omits the development key. Extension, host and external messaging permissions match 1.3.22.
 
-**Store package** [breaklock-1.3.22-cws.zip](public/breaklock-1.3.22-cws.zip) · 43,315 bytes · 31 files. SHA-256 `2d4019e180082efdb033f502504c43657ab5e79895f26832c2706899ab9537ad`. The ZIP passed CRC checks, contains the root MV3 manifest without the development key, and matches the extension source and the production build copy. The development ZIP retains its development key.
+## D3 / R-1 evidence and risk treatment
 
-## Product fixes inherited from 1.3.21
+With an active break and `localhost` on the allowlist, the fixture served a sandboxed top-level page from blocked `127.0.0.1` and allowed `localhost`, each with the same child form on a separate port. `Content-Security-Policy: sandbox allow-scripts allow-forms` and the iframe’s `referrerpolicy="no-referrer"` gave both frames `ancestorOrigins` of `["null"]` and an empty referrer. Before the simulated frame-context reply, Enter submitted once on both pages. After authorization, another Enter produced zero additional submissions on the blocked page and one on the allowed page. The local handler counted each submission without sending a request.
 
-- **Allowlist.** The popup, companion, worker, and frame policy share hostname normalization. IPv4, bracketed and bare IPv6, localhost, single-label names, and Unicode domains are supported. Unicode domains are stored in their canonical ASCII form. A malformed entry stays visible with feedback and the previous allowlist remains saved until a valid edit is submitted. The original native IPv4 and protected-page regression assertions are intact. A formerly invalid test sample was replaced with a truly invalid hostname because single-label names are now valid.
-- **Inherited frames.** Chrome's origin fallback extends the existing content script to dynamically created `about:blank` and `about:srcdoc` frames below eligible HTTP(S) documents. Breaklock runs its input guard only in HTTP(S) documents and those two inherited frame types. The test creates both frames after the break starts and checks input, form submissions, draft preservation, unlock, and the top-level allowlist. Manifest permission and host permission lists are unchanged. [Chrome content script matching](https://developer.chrome.com/docs/extensions/develop/concepts/content-scripts#inject-in-to-related-frames)
-- **Open App.** The worker serializes Open App requests and reuses the companion route on an existing Breaklock origin, with query order, unrelated parameters, and fragments handled consistently. An immediate second request also reuses a window that is still loading.
+An opaque frame cannot distinguish these top-level pages while waiting. Blocking both would disrupt the allowlisted page. Existing preauthorization still helps frames known during focus. Native Chrome frequency and delay remain **NOT TESTED**. Keep Medium severity and the Product Owner decision open. Retest new and navigated frames with an idle service worker. A real site's submit handler can commit or clear a draft. [HTML standard for ancestor origins](https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-ancestororigins-dev)
 
-## External production dependencies
+## Production dependencies
 
-Set the build-time `VITE_BREAKLOCK_EXTENSION_ID` to the Product Owner–confirmed Store-assigned ID before final production configuration. It must contain 32 lowercase letters in the `a`–`p` range. The existing development ID is available for development and loopback previews. A public production build with a missing or malformed ID leaves the companion disconnected. The Store ZIP omits the development key.
+- **Better Auth.** The production audit reported one Critical and two Low affected packages. Better Auth’s package finding includes the individual High OAuth Proxy and device authorization advisories. Magic Link, OAuth Proxy, device authorization and the affected Drizzle adapter are absent from the checked server configuration. Both generated production hosts returned HTTP 404 for `/api/auth/get-session`. Confirm that the hosted artifact exposes the same routes and plugins. The template uses Generic OAuth and bearer, and the earlier compatible-upgrade review found a changed Generic OAuth API in 1.7.7. Preserve the current lockfile until a compatible update is warranted by exposure or approved as separate maintenance. [Magic Link](https://github.com/advisories/GHSA-965c-763c-88jm) · [OAuth Proxy](https://github.com/advisories/GHSA-r4xp-prcw-77qf) · [Device authorization](https://github.com/advisories/GHSA-q84f-53jg-9ppm) · [Drizzle adapter](https://github.com/advisories/GHSA-44jh-23m7-hpcf)
+- **Store identity and hosted integration.** The confirmed Store-assigned ID is required for the production `VITE_BREAKLOCK_EXTENSION_ID`. It must contain exactly 32 letters in the lowercase `a`–`p` range. Live HTTPS script delivery, connected Start, repeated Open App and bidirectional settings sync remain **NOT TESTED** against that identity.
 
-With the confirmed identity, verify that the companion connects to the installed package, both surfaces show the setup requirement once per version, acknowledging in one surface updates the other, Start shows a countdown only after the worker confirms it, and repeated Open App actions reuse the same window. Verify timer and settings sync in both directions. Store identity and production integration approval are pending.
+## Native Chrome acceptance checklist
 
-**High — Remote script trust on connected origins.** The production preview includes the unpinned `https://grok.com/grok-app-builder/extensions.js` script on the companion, landing page, Privacy Policy and support page. To verify exposure, inspect the built companion HTML for the script and compare the hosting origin against `externally_connectable` in the manifest. Once the website is configured with a working extension identity, a script executing in that origin can use its Chrome messaging access to read timer and allowlist data and send supported commands. The script can change independently of this release. The current script body was unavailable for review (HTTP 403). Runtime third-party behavior and the live hosting configuration are **NOT TESTED**. No data disclosure was observed. Before deploying the connected companion, confirm the hosted script configuration and resolve the trust exposure through an approved hosting change or documented security review. [Chrome external messaging](https://developer.chrome.com/docs/extensions/develop/concepts/messaging#external-webpage)
+Use an approved desktop Chrome profile that allows unpacked MV3 extensions. Confirm that the checkout matches the handoff SHA and verify the ZIP hash before extraction. In `chrome://extensions`, enable Developer mode, **Load unpacked** from the extracted directory, and confirm version 1.3.23 and service worker startup.
 
-## Production dependency review
+For automation, use an approved Chrome for Testing or Chromium binary that supports unpacked extensions. From the exact checkout, run:
 
-- **Zod and Seroval.** Updated Zod to 4.6.6 and constrained Seroval to 1.6.11 in the production lockfile. The inspected public route search and preview message schemas showed no direct use of the affected Zod constrained collections. Seroval is in the framework's serialization path, so its compatible update also removes the transitive advisories from the lockfile. [Zod advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) · [Seroval constructor advisory](https://github.com/advisories/GHSA-f86p-h4j2-7qgj) · [Seroval RegExp advisory](https://github.com/advisories/GHSA-9wx9-5pv9-3349)
-- **Better Auth.** The scanner still reports a critical Magic Link advisory, high OAuth Proxy and device authorization advisories, and a low Drizzle adapter advisory propagated through the adapter dependencies. The affected plugins and Drizzle adapter are absent from the checked configuration. The checkout exposes no public Better Auth route. Its template uses Generic OAuth, bearer authentication, and a Postgres or Kysely path. Better Auth 1.7.7 cleared the scanner but removed the prior Generic OAuth client API and changed the callback contract, so it was incompatible with the existing template. No applicable critical advisory was identified in the checked build. Confirm the actual deployment configuration has the same route and plugin surface before deployment. Enabling an affected feature requires a compatible upgrade and auth retest. [OAuth Proxy advisory](https://github.com/advisories/GHSA-r4xp-prcw-77qf) · [Magic Link advisory](https://github.com/advisories/GHSA-965c-763c-88jm) · [Device authorization advisory](https://github.com/advisories/GHSA-q84f-53jg-9ppm) · [Drizzle advisory](https://github.com/advisories/GHSA-44jh-23m7-hpcf)
+```sh
+npm ci
+sha256sum public/breaklock-1.3.23-cws.zip
+STORE_FOLDER=$(mktemp -d)
+unzip -q public/breaklock-1.3.23-cws.zip -d "$STORE_FOLDER"
+env -u BREAKLOCK_DOM_FIXTURE \
+  BREAKLOCK_EXTENSION_DIR="$STORE_FOLDER" \
+  BREAKLOCK_CHROMIUM_PATH=/path/to/approved/browser \
+  npm test
+```
 
-The 1.3.22 production lockfile scan returned 1 Critical and 2 Low package findings. The Better Auth package finding also lists both High advisories individually. The built `/api/auth/get-session` route returned HTTP 404. No dependency versions changed in this candidate.
+1. Run the `document-written about:blank` regression with real MV3. Use only disposable forms. Repeat before and during a break, with an immediate write and with a rewrite of an already populated frame. Confirm focus, draft, keydown and submission counts. Test ordinary editing and Enter after unlock and on allowlisted pages. Repeat with `about:srcdoc` and protected pages. Add the synchronous Window capture handler described above and record whether it submits.
+2. Repeat the opaque cross-origin case on blocked and allowlisted pages with new and navigated frames. Record any native input or submission and how long authorization takes. Keep the D3 risk decision pending.
+3. Verify repeated **Open App** clicks during initial navigation, after the router emits `app=%221%22`, and with extra parameters and fragments. Confirm that existing matching windows are reused and unrelated pages stay unaffected.
+4. Test install and update with disposable tabs already open. Use the same extraction directory for the old and new unpacked ZIPs if testing an update. Save work before any manual reload. Confirm acknowledgment is required once per version and does not itself reload tabs or verify reloads. Recheck modal and popover drafts, early Enter on normally loaded pages, CSP and Trusted Types, stylesheet replacement, deadline unlock, and API failure recovery.
+5. Verify the generated HTML on both approved deployment origins when deployed with authorization. With the Product Owner-confirmed Store ID, verify popup and companion setup acknowledgment, Start confirmation, synchronization, and Open App end to end.
 
-## D3 / R-1 — Medium, open
-
-**Evidence.** Chromium 156.0.8078.79 ran the content scripts extracted from the exact 1.3.21 Store ZIP with mocked extension messaging. Those two scripts are unchanged in 1.3.22. Two loopback origins served the same focused cross-origin iframe with a prefilled disposable form. A top-level `Content-Security-Policy: sandbox allow-scripts allow-forms` made the browser report `location.ancestorOrigins` as `["null"]`. The iframe used `referrerpolicy="no-referrer"` and exposed an empty `document.referrer` in both cases.
-
-**Reproduction.** Start with an active break and an allowlist containing `localhost`. Open the same sandboxed parent under `127.0.0.1` and `localhost`, with the child served on a separate loopback port. Pause each frame-context reply after the content script reads break state. Focus the form input and press Enter before and after returning the top-level URL. Count submissions with a form handler that prevents network delivery.
-
-| Top-level page | Submission count after Enter while pending | Total after Enter following authorization |
-| --- | --- | --- |
-| Blocked `127.0.0.1` | 1 | 1 |
-| Allowlisted `localhost` | 1 | 2 |
-
-An ordinary Enter key can submit a form in a newly loaded or invalidated opaque frame before Chrome supplies the top-level URL. The fixture preserved its draft and sent no request. A real site's submit handler can commit or clear a draft. The fixture controls response timing. Native Chrome frequency and duration are **NOT TESTED**.
-
-The child sees the same information for the two pages before the reply. Blocking unknown frames immediately would also block legitimate input on allowlisted pages. Existing work-phase preauthorization helps frames known in advance. Navigation, a new frame, or a path-sensitive eligibility decision can still require a fresh response. No safe complete fix was found under the current constraints. Product Owner decision is pending after the native retest. Explicitly accept the bounded behavior or keep the release on hold pending an approved non-destructive alternative. [HTML standard for ancestor origins](https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-ancestororigins-dev)
-
-## Native Chrome acceptance and release gates
-
-Managed Chromium blocked the unpacked MV3 worker for both exact ZIPs. A request to the official Chrome for Testing distribution index returned HTTP 403. Run the following in an approved desktop Google Chrome environment that permits unpacked extensions. Save any work before manual reloads and use disposable forms only.
-
-1. Check the ZIP SHA-256, extract it to a fresh directory, and use **Load unpacked** in `chrome://extensions` with Developer mode enabled on a disposable Chrome profile. Confirm version 1.3.22 and verify the service worker starts. Run `npm test` at the candidate commit without `BREAKLOCK_DOM_FIXTURE`, with `BREAKLOCK_EXTENSION_DIR` set to the extracted ZIP directory and `BREAKLOCK_CHROMIUM_PATH` set to an automation-capable Chromium or Chrome for Testing binary that permits unpacked extensions. Repeat a break with IPv4, IPv6, localhost, single-label and Unicode allowlist entries. Check invalid entry feedback, repeated cycles, site overflow preservation, and protected pages.
-2. During a break, create an `about:blank` frame and a `srcdoc` frame with disposable forms. Focus already-inserted input, press Enter and type, and verify no submission or draft change. Repeat after unlock and under an allowlisted top-level page.
-3. Test a real install and update with already-open disposable tabs, before and after manually reloading them. Check version-specific acknowledgment, Start gating, draft preservation in linked and nested popovers and modal forms, mouse and touch light-dismiss, early Enter, CSP and Trusted Types, stylesheet replacement, deadline unlock, and API failure recovery. Confirm there is no automatic reload. Acknowledgment records the user's confirmation and cannot verify reloads.
-4. Repeat the opaque-frame case during a break with blocked and allowlisted parents, including new frames and a cold service worker. Record whether any native submissions occur and the conditions under which they occur.
-5. Verify repeated Open App clicks during navigation and after query or fragment changes. Complete the production Start, Open App and synchronization checks with the confirmed Store-assigned ID.
-
-The release remains on hold. Native results, the D3 / R-1 Product Owner decision, focused independent audits of the exact commit, and explicit release approval are pending. No independent audit has been initiated.
+Independent verification must use the exact candidate commit. The release remains on hold for the native findings, D3 decision, production integration and explicit Product Owner approval.
