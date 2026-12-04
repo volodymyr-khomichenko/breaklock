@@ -18,6 +18,7 @@ import {
   stripInstallParams,
 } from "./grok-pwa-shared.mjs";
 import { renderInstallPage } from "./grok-pwa-plugin.mjs";
+import { APP_ORIGINS } from "../extension/link.js";
 
 const TEMPLATE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const FIXTURE_ROOT = mkdtempSync(join(tmpdir(), "grok-pwa-empty-fixture-"));
@@ -29,6 +30,23 @@ function injectGrokPwaHead(html, ctx = {}) {
 function createHeadInjector(ctx = {}) {
   return createHeadInjectorRaw({ cwd: FIXTURE_ROOT, ...ctx });
 }
+
+test("the head injectors strip a pre-existing Grok script from extension-connected origins", () => {
+  const input = '<html><head><script src="https://grok.com/grok-app-builder/extensions.js" defer></script></head></html>';
+  for (const pattern of APP_ORIGINS) {
+    const host = new URL(pattern).host.toUpperCase() + ":443";
+    const injector = createHeadInjector({ host });
+    const parts = [
+      ...injector.push(Buffer.from(input.slice(0, 65))),
+      ...injector.push(Buffer.from(input.slice(65))),
+      ...injector.flush(),
+    ];
+    const output = Buffer.concat(parts).toString("utf8");
+    assert.doesNotMatch(output, /grok-app-builder\/extensions\.js/);
+    assert.match(output, /rel="manifest"/);
+    assert.equal(output, injectGrokPwaHead(input, { host }));
+  }
+});
 
 test("injects before </head>", () => {
   const out = injectGrokPwaHead("<html><head><title>x</title></head><body></body></html>");

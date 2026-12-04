@@ -5,10 +5,12 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { APP_ORIGINS } from "../extension/link.js";
 
 export const DEFAULT_APP_NAME = "Grok App";
 export const OG_SERVICE_URL_DEFAULT = "https://og.grok.me";
 export const OG_SITE_REL_PATH = "src/lib/og/site.json";
+const EXTENSION_CONNECTED_HOSTS = new Set(APP_ORIGINS.map((origin) => new URL(origin).hostname));
 
 const SHARE_META_KEYS = new Set([
   "og:title",
@@ -453,6 +455,9 @@ export function normalizeHeadContext(ctx = {}) {
 export function injectGrokPwaHead(html, ctx = {}) {
   if (typeof html !== "string") return html;
   const { site, projectId, creator, creatorId, host, cwd } = normalizeHeadContext(ctx);
+  const hostname = host.split(",")[0].trim().split(":")[0].toLowerCase();
+  const extensionsEnabled = ctx.allowGrokExtensions !== false &&
+    !EXTENSION_CONNECTED_HOSTS.has(hostname) && readGrokExtensionsEnabled();
   const documentTitle = titleFromDocument(html);
   const appName = resolveOgTitle(
     site,
@@ -461,7 +466,7 @@ export function injectGrokPwaHead(html, ctx = {}) {
     documentTitle,
   );
   let next = stripShareMetaTags(html);
-  if (!readGrokExtensionsEnabled()) next = stripGrokExtensionsScript(next);
+  if (!extensionsEnabled) next = stripGrokExtensionsScript(next);
 
   const missing = grokPwaHeadTags(appName)
     .filter(([key]) => {
@@ -476,7 +481,7 @@ export function injectGrokPwaHead(html, ctx = {}) {
     grokOgHeadTags({ host, appName, site, documentTitle, cwd }).join(""),
   );
 
-  if (readGrokExtensionsEnabled() && !next.includes("/grok-app-builder/extensions.js")) {
+  if (extensionsEnabled && !next.includes("/grok-app-builder/extensions.js")) {
     missing.push(...grokExtensionsHeadTags(projectId));
   } else if (projectId && !next.includes('name="grok-project-id"')) {
     missing.push(`<meta name="grok-project-id" content="${escapeHtml(projectId)}">`);
@@ -527,6 +532,7 @@ export function createHeadInjector(ctx = {}) {
       host: normalized.host,
       cwd: normalized.cwd,
       site: normalized.site,
+      allowGrokExtensions: ctx.allowGrokExtensions,
     });
 
   return {

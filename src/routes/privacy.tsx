@@ -29,7 +29,7 @@ function PrivacyPage() {
         </div>
       </header>
       <h1 className="mt-8 text-3xl font-semibold tracking-tight">Privacy policy</h1>
-      <p className="mt-2 text-muted">Last updated 2 December 2026.</p>
+      <p className="mt-2 text-muted">Last updated 4 December 2026.</p>
       <p className="mt-6">
         Breaklock is a Pomodoro and deep work timer for Chrome, published by Volodymyr Khomichenko. This
         policy describes the extension and the website at{" "}
@@ -78,13 +78,8 @@ function PrivacyPage() {
         in. Breaklock does not add Google Analytics, an advertising pixel, or its own analytics product.
       </p>
       <p className="mt-2 text-muted">
-        The published pages load https://grok.com/grok-app-builder/extensions.js. That script is the host’s
-        “Created with Grok” control, not part of the timer. If the page has a project id, the script asks
-        https://app-builder-deployer.grok.com whether that project can be remixed. The request does not
-        include cookies and does not include the timer, the allowed websites, or anything stored by
-        Breaklock. When the project can be remixed, the script shows a link to grok.com. The file is loaded
-        from grok.com, so its contents can change without a Breaklock release. Removing it would remove
-        that host control, so it stays.
+        The public Breaklock website serves its JavaScript from its own origin. The two Breaklock
+        website origins listed above have access to the extension’s website messaging.
       </p>
       <p className="mt-2 text-muted">
         The site is hosted on Vercel. The host receives ordinary connection logs, such as IP address, user
