@@ -1,7 +1,9 @@
 /* global chrome */
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, readdir } from "node:fs/promises";
+import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { preview } from "vite";
 import { normalizeHosts } from "../extension/cycle.js";
@@ -14,6 +16,7 @@ const idle = {
 const startingLabel = "Starting…";
 const reloadText = "Before starting your first session after installing or updating Breaklock, save your work and manually reload your open tabs.";
 const verificationText = "Breaklock never reloads tabs automatically and cannot verify which tabs you reloaded.";
+const popupFiles = process.env.BREAKLOCK_EXTENSION_DIR || fileURLToPath(new URL("../extension/", import.meta.url));
 
 async function launch(t) {
   const browser = await chromium.launch({
@@ -37,6 +40,17 @@ async function openPage(browser, send, savedDemo = null) {
     } });
   }, savedDemo);
   return page;
+}
+
+async function loadPopup(page) {
+  await page.route("http://breaklock-popup.test/**", async (route) => {
+    const filename = new URL(route.request().url()).pathname.slice(1);
+    const mime = { html: "text/html", css: "text/css", js: "text/javascript", png: "image/png" };
+    const body = await readFile(join(popupFiles, filename)).catch(() => null);
+    if (body) await route.fulfill({ contentType: mime[filename.split(".").at(-1)], body });
+    else await route.fulfill({ status: 404 });
+  });
+  await page.goto("http://breaklock-popup.test/popup.html");
 }
 
 test("the companion waits for worker confirmation and never restores a demo as a real start", { timeout: 35_000 }, async (t) => {
@@ -147,15 +161,7 @@ test("both setup surfaces explain manual reload and show invalid allowlist feedb
       return state;
     });
     if (popup) {
-      await page.route("http://breaklock-popup.test/**", async (route) => {
-        const filename = new URL(route.request().url()).pathname.slice(1);
-        const mime = { html: "text/html", css: "text/css", js: "text/javascript", png: "image/png" };
-        const file = new URL(`../extension/${filename}`, import.meta.url);
-        const body = await readFile(file).catch(() => null);
-        if (body) await route.fulfill({ contentType: mime[filename.split(".").at(-1)], body });
-        else await route.fulfill({ status: 404 });
-      });
-      await page.goto("http://breaklock-popup.test/popup.html");
+      await loadPopup(page);
     } else {
       await page.goto(`http://127.0.0.1:${site.httpServer.address().port}/?app=1`);
     }
@@ -183,6 +189,60 @@ test("both setup surfaces explain manual reload and show invalid allowlist feedb
     assert.equal(await page.getByText("Enter a valid hostname, IP address, or HTTP(S) URL.").isVisible(), false);
     await page.close();
   }
+});
+
+test("setup fits the default popup and remains keyboard accessible with enlarged text", { timeout: 15_000 }, async (t) => {
+  const browser = await launch(t);
+  const { version } = JSON.parse(await readFile(join(popupFiles, "manifest.json"), "utf8"));
+  let state = { ...idle, setupRequiredVersion: version };
+  const acknowledgments = [];
+  const page = await openPage(browser, (command) => {
+    if (command.type === "acknowledge-setup") {
+      acknowledgments.push(command);
+      state = idle;
+    }
+    return state;
+  });
+  await page.setViewportSize({ width: 320, height: 600 });
+  await loadPopup(page);
+  const start = page.getByRole("button", { name: "Start session" });
+  const acknowledge = page.getByRole("button", { name: "I’ve saved and reloaded my tabs" });
+  await acknowledge.waitFor();
+  assert.equal(await start.isVisible(), false);
+  const measure = () => page.evaluate(() => ({
+    viewportHeight: innerHeight,
+    viewportWidth: innerWidth,
+    documentHeight: document.scrollingElement.scrollHeight,
+    documentWidth: document.scrollingElement.scrollWidth,
+    footerBottom: document.querySelector("footer").getBoundingClientRect().bottom,
+  }));
+  const normal = await measure();
+  assert.equal(normal.documentHeight, normal.viewportHeight, JSON.stringify(normal));
+  assert.equal(normal.documentWidth, normal.viewportWidth, JSON.stringify(normal));
+  assert.ok(normal.footerBottom <= normal.viewportHeight, JSON.stringify(normal));
+  const capture = process.env.BREAKLOCK_UI_CAPTURE_DIR;
+  if (capture) {
+    await mkdir(capture, { recursive: true });
+    await page.screenshot({ path: join(capture, "after.png"), scale: "css" });
+  }
+
+  // A 200% CSS zoom in a capped viewport exercises scrolling and control layout
+  // without claiming to reproduce the extension's native browser popup sizing.
+  await page.setViewportSize({ width: 640, height: 600 });
+  await page.evaluate(() => { document.documentElement.style.zoom = "200%"; });
+  const enlarged = await measure();
+  assert.ok(enlarged.documentWidth <= enlarged.viewportWidth, JSON.stringify(enlarged));
+  assert.ok(enlarged.footerBottom > enlarged.viewportHeight, JSON.stringify(enlarged));
+  await acknowledge.focus();
+  await acknowledge.scrollIntoViewIfNeeded();
+  const button = await acknowledge.boundingBox();
+  assert.ok(button.y >= 0 && button.y + button.height <= enlarged.viewportHeight + 1, JSON.stringify(button));
+  if (capture) await page.screenshot({ path: join(capture, "after-enlarged.png"), scale: "css" });
+  await page.keyboard.press("Enter");
+  await start.waitFor();
+  assert.deepEqual(acknowledgments, [{ type: "acknowledge-setup", version }]);
+  assert.equal(await page.getByRole("heading", { name: "One-time setup" }).isVisible(), false);
+  t.diagnostic(`default dimensions: ${JSON.stringify(normal)}; enlarged dimensions: ${JSON.stringify(enlarged)}`);
 });
 
 test("the privacy route discloses extension storage, tab eligibility and companion access", { timeout: 15_000 }, async (t) => {
@@ -221,5 +281,14 @@ test("the production handler excludes remotely hosted JavaScript on both connect
     }
     const response = await handler.fetch(new Request(origin + "/api/auth/get-session"), {});
     assert.equal(response.status, 404);
+  }
+});
+
+test("the production build keeps the public download inventory free of held candidates", async () => {
+  const assets = new URL("../.vercel/output/static/", import.meta.url);
+  const archives = (await readdir(assets, { recursive: true })).filter((path) => path.endsWith(".zip")).sort();
+  assert.deepEqual(archives, ["breaklock-1.3.16-cws.zip", "breaklock.zip"]);
+  for (const name of archives) {
+    assert.deepEqual(await readFile(new URL(name, assets)), await readFile(new URL(`../public/${name}`, import.meta.url)));
   }
 });

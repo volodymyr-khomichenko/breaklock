@@ -1,15 +1,16 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const manifest = JSON.parse(readFileSync(join(root, "extension/manifest.json"), "utf8"));
 const version = manifest.version;
-const unpacked = join(root, "public/breaklock.zip");
-const store = join(root, `public/breaklock-${version}-cws.zip`);
+const output = resolve(root, process.env.BREAKLOCK_PACKAGE_DIR || "artifacts");
+const unpacked = join(output, "breaklock.zip");
+const store = join(output, `breaklock-${version}-cws.zip`);
 
-mkdirSync(join(root, "public"), { recursive: true });
+mkdirSync(output, { recursive: true });
 rmSync(unpacked, { force: true });
 rmSync(store, { force: true });
 

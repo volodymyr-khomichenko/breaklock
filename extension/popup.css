@@ -20,3 +20,15 @@ button:disabled { opacity: 0.55; cursor: default; }
   color: #111827;
   border: 1px solid var(--line);
 }
+
+.popup:has(#setup:not([hidden])) { max-width: 100%; }
+
+.popup:has(#setup:not([hidden])) main { padding: 10px 14px; gap: 6px; }
+.popup:has(#setup:not([hidden])) .brand { padding-bottom: 8px; }
+.popup:has(#setup:not([hidden])) .phase { margin: 2px 0 6px; }
+.popup:has(#setup:not([hidden])) .time { font-size: 54px; margin: 6px 0 10px; }
+.popup:has(#setup:not([hidden])) .slogan { margin: 12px 0 6px; }
+.popup:has(#setup:not([hidden])) .hint { margin: 6px 0; }
+.popup:has(#setup:not([hidden])) details { margin-top: 4px; }
+
+#acknowledge-setup { height: auto; min-height: 44px; padding: 8px 12px; }

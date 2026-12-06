@@ -1,0 +1,8 @@
+{
+  "name": "breaklock-editor-regression-fixtures",
+  "private": true,
+  "devDependencies": {
+    "ckeditor4": "4.22.1",
+    "tinymce": "8.11.1"
+  }
+}

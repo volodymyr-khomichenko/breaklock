@@ -1,5 +1,6 @@
 /* global chrome */
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -7,11 +8,13 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { serveEditor } from "../tests/editor-fixture/server.mjs";
 
 const extension = process.env.BREAKLOCK_EXTENSION_DIR || fileURLToPath(new URL(".", import.meta.url));
 const cover = "#breaklock-lock-host";
 const testOptions = { timeout: 40_000 };
 const domFixture = process.env.BREAKLOCK_DOM_FIXTURE === "1";
+const editorFixtures = process.env.BREAKLOCK_REAL_EDITORS === "1";
 
 async function serve(t, render) {
   const server = createServer((req, res) => {
@@ -54,7 +57,7 @@ async function fixture(t, url, frameContext) {
   }
   if (domFixture) return createDomFixture(context, url, frameContext);
 
-  const worker = context.serviceWorkers()[0] ??
+  let worker = context.serviceWorkers()[0] ??
     await context.waitForEvent("serviceworker", { timeout: 8_000 }).catch((cause) => {
       throw new Error("Browser fixture loaded no Breaklock service worker. Use Chromium with unpacked extensions enabled.", { cause });
     });
@@ -71,6 +74,27 @@ async function fixture(t, url, frameContext) {
     async open() {
       const tab = await context.newPage();
       await tab.goto(url);
+      return tab;
+    },
+    async openWithColdWorker() {
+      const workerUrl = worker.url();
+      // Stop the popup's periodic polling before stopping the worker.
+      await commands.goto(new URL("icons/icon32.png", workerUrl).href);
+      const cdp = await context.newCDPSession(commands);
+      try {
+        await cdp.send("ServiceWorker.enable");
+        const detached = once(worker, "close");
+        await cdp.send("ServiceWorker.stopAllWorkers");
+        await detached;
+      } finally {
+        await cdp.detach();
+      }
+      assert.equal(context.serviceWorkers().some((item) => item.url() === workerUrl), false);
+      const restarted = context.waitForEvent("serviceworker", {
+        predicate: (item) => item.url() === workerUrl, timeout: 10_000,
+      });
+      const tab = await context.newPage();
+      [worker] = await Promise.all([restarted, tab.goto(url)]);
       return tab;
     },
     async start(allowHosts = []) {
@@ -651,6 +675,86 @@ test("document-written about:blank editors preserve drafts and block input acros
   assert.equal(await page.locator(cover).count(), 0);
   await checkEditor(await writeEditor("allowed"), false);
 });
+
+async function openEditor(page, frame) {
+  await page.waitForFunction(() => Boolean(globalThis.editorFixture));
+  const input = page.frameLocator(frame).locator("body[contenteditable=true]");
+  await input.focus();
+  return () => page.evaluate(() => globalThis.editorFixture.snapshot());
+}
+
+async function tryEditorInput(page) {
+  await page.keyboard.press("End");
+  await page.keyboard.type("x");
+  await page.keyboard.press("Control+b");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Control+Enter");
+  await page.keyboard.press("Control+Shift+s");
+}
+
+for (const [kind, name, frame] of [
+  ["tinymce", "TinyMCE", "iframe.tox-edit-area__iframe"],
+  ["ckeditor", "CKEditor 4", "iframe.cke_wysiwyg_frame"],
+]) {
+  test(`${name} blocks editor input and shortcuts while allowing background autosave`, {
+    ...testOptions, skip: !editorFixtures && "Install isolated editors and set BREAKLOCK_REAL_EDITORS=1",
+  }, async (t) => {
+    const url = await serveEditor(t, kind);
+    const { page, load, start, stop } = await fixture(t, url);
+    await load();
+    const snapshot = await openEditor(page, frame);
+    const initial = await snapshot();
+    assert.match(initial.draft, /Unsaved editor draft/);
+    assert.equal(initial.manual, 0);
+
+    await start();
+    await page.locator(cover).waitFor();
+    await tryEditorInput(page);
+    assert.deepEqual(await snapshot(), initial);
+    await page.evaluate(() => globalThis.editorFixture.autosave());
+    const saved = { ...initial, autosave: 1, lastDraft: initial.draft };
+    assert.deepEqual(await snapshot(), saved);
+
+    await stop();
+    assert.deepEqual(await snapshot(), saved);
+    await page.keyboard.press("End");
+    await page.keyboard.type(" unlocked");
+    await page.keyboard.press("Control+Enter");
+    await page.keyboard.press("Control+Shift+s");
+    const unlocked = await snapshot();
+    assert.match(unlocked.draft, /unlocked/);
+    assert.equal(unlocked.manual, 2);
+    assert.equal(unlocked.lastDraft, unlocked.draft);
+
+    await start(["127.0.0.1"]);
+    assert.equal(await page.locator(cover).count(), 0);
+    await page.keyboard.type(" allowed");
+    await page.keyboard.press("Control+Enter");
+    await page.keyboard.press("Control+Shift+s");
+    const allowed = await snapshot();
+    assert.match(allowed.draft, /allowed/);
+    assert.equal(allowed.manual, 4);
+    assert.equal(allowed.lastDraft, allowed.draft);
+  });
+
+  test(`${name} opened during a break blocks input after a cold MV3 worker restart`, {
+    ...testOptions, skip: domFixture ? "Requires a real MV3 worker" :
+      !editorFixtures && "Install isolated editors and set BREAKLOCK_REAL_EDITORS=1",
+  }, async (t) => {
+    const url = await serveEditor(t, kind);
+    const { start, openWithColdWorker } = await fixture(t, url);
+    await start();
+    const page = await openWithColdWorker();
+    await page.bringToFront();
+    await page.locator(cover).waitFor();
+    const snapshot = await openEditor(page, frame);
+    const initial = await snapshot();
+    assert.match(initial.draft, /Unsaved editor draft/);
+    assert.equal(initial.manual, 0);
+    await tryEditorInput(page);
+    assert.deepEqual(await snapshot(), initial);
+  });
+}
 
 test("repeated breaks leave site overflow changes intact and exempt allowed and protected pages", testOptions, async (t) => {
   const url = await serve(t, () => `<!doctype html><button id="hit">Click</button><div style="height:300vh"></div>

@@ -64,7 +64,7 @@ export const Route = createFileRoute("/")({
 
 const STORAGE_KEY = "breaklock";
 const CHROME_STORE_LISTED = false;
-const EXTENSION_VERSION = "1.3.23";
+const PUBLIC_DOWNLOAD_VERSION = "1.3.16";
 
 function save(state: PhaseState, cue: string, restCue = "") {
   try {
@@ -605,7 +605,7 @@ function Home() {
         </a>
       </div>
       <p className="mt-2 text-center text-xs leading-relaxed text-muted">
-        Open App is inside the extension, after you install it. Version {EXTENSION_VERSION}.
+        Open App is inside the extension, after you install it. Version {PUBLIC_DOWNLOAD_VERSION}.
       </p>
       <div className="mt-8">{session}</div>
       <img
