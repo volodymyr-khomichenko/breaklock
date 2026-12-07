@@ -31,7 +31,16 @@ try {
   await page.waitForURL((url) => url.origin === origin && url.searchParams.has("app"));
   await banner.waitFor();
   await page.getByText("Connect the extension to start a session.").waitFor();
-  console.log(`Preview landing page, timer window and archive verified at ${metadata.commit}`);
+  await page.goto(origin);
+  await page.getByText("Extension not connected. Website blocking is not active.").waitFor();
+  await page.getByRole("button", { name: "Start session" }).click();
+  const time = await page.locator(".timer.live .time").innerText();
+  await page.waitForFunction((previous) => {
+    const current = document.querySelector(".timer.live .time")?.textContent;
+    return current && current !== previous;
+  }, time, { timeout: 8_000 });
+  console.log(`Preview landing page, countdown and companion verified at ${metadata.commit}`);
+  console.log(`Verified test archive ${metadata.archive} (${metadata.files} files, ${metadata.bytes} bytes), SHA-256 ${metadata.sha256}`);
 } finally {
   await browser?.close();
   site.httpServer.closeAllConnections();
