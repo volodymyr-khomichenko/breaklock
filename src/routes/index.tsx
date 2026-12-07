@@ -21,49 +21,27 @@ import { applyRotation, progressPercent, snapshotSet, unlockLabel, type BreakRot
 import sessionCss from "../session.css?inline";
 
 const CANONICAL_URL = "https://breaklock-two.vercel.app/";
-const SEO_DESCRIPTION =
-  "Free Pomodoro timer for Chrome with customizable focus sessions, mandatory breaks, and automatic website blocking. Build better deep work habits with Breaklock.";
+const STORAGE_KEY = "breaklock";
+const EXTENSION_VERSION = "1.3.24";
+const ARCHIVE_URL = `https://breaklock-5tq57lz6h-volodymyrkhomichenko.vercel.app/__breaklock_technical/breaklock-${EXTENSION_VERSION}-cws.zip`;
+
+type TimerSearch = { app?: "1"; demo?: "1" };
 
 export const Route = createFileRoute("/")({
-  validateSearch: (search: Record<string, unknown>): { app?: "1" } => ({
-    app: search.app === "1" || search.app === 1 ? "1" : undefined,
-  }),
-  head: ({ match }) => {
-    const appMode = match.search.app === "1";
-    if (appMode) {
-      return {
-        meta: [
-          { title: "Breaklock" },
-          { name: "robots", content: "noindex, nofollow" },
-        ],
-        links: [{ rel: "canonical", href: CANONICAL_URL }],
-      };
-    }
-    return {
-      meta: [
-        { name: "robots", content: "index, follow" },
-        {
-          "script:ld+json": {
-            "@context": "https://schema.org",
-            "@type": "SoftwareApplication",
-            name: "Breaklock – Pomodoro & Deep Work Timer",
-            applicationCategory: "BrowserApplication",
-            operatingSystem: "Chrome",
-            url: CANONICAL_URL,
-            image: `${CANONICAL_URL}brand/product-preview.png`,
-            description: SEO_DESCRIPTION,
-            offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-          },
-        },
-      ],
-      links: [{ rel: "canonical", href: CANONICAL_URL }],
-    };
+  validateSearch: (search: Record<string, unknown>): TimerSearch => {
+    if (search.app === "1" || search.app === 1) return { app: "1" };
+    if (search.demo === "1" || search.demo === 1) return { demo: "1" };
+    return {};
   },
+  head: () => ({
+    meta: [
+      { title: "Breaklock" },
+      { name: "robots", content: "noindex, nofollow" },
+    ],
+    links: [{ rel: "canonical", href: CANONICAL_URL }],
+  }),
   component: Home,
 });
-
-const STORAGE_KEY = "breaklock";
-const SUPPORTED_EXTENSION_VERSION = "1.3.24";
 
 function save(state: PhaseState, cue: string, restCue = "") {
   try {
@@ -73,13 +51,42 @@ function save(state: PhaseState, cue: string, restCue = "") {
   }
 }
 
-function standaloneWindow() {
-  return window.matchMedia("(display-mode: standalone)").matches ||
-    (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+function Home() {
+  const { app, demo } = Route.useSearch();
+  useEffect(() => {
+    if (import.meta.env.PROD && "serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+    }
+  }, []);
+
+  if (app || demo) return <Timer key={app ? "app" : "demo"} companion={app === "1"} />;
+
+  return (
+    <main className="mx-auto flex min-h-dvh w-full max-w-sm flex-col items-center justify-center px-6 py-12 text-center">
+      <img src="/brand/logo-mark.svg" alt="" width={48} height={48} className="size-12" />
+      <h1 className="mt-4 text-3xl font-semibold tracking-tight text-ink">Breaklock</h1>
+      <p className="mt-2 text-sm text-muted">Version {EXTENSION_VERSION}</p>
+      <div className="mt-8 grid w-full gap-3">
+        <a
+          href={ARCHIVE_URL}
+          referrerPolicy="no-referrer"
+          className="flex h-12 items-center justify-center rounded bg-pine px-4 text-sm font-bold text-paper"
+        >
+          Download Extension
+        </a>
+        <Link
+          to="/"
+          search={{ demo: "1" }}
+          className="flex h-12 items-center justify-center rounded border border-line px-4 text-sm font-semibold text-pine"
+        >
+          Try Breaklock
+        </Link>
+      </div>
+    </main>
+  );
 }
 
-function Home() {
-  const { app } = Route.useSearch();
+function Timer({ companion }: { companion: boolean }) {
   const [state, setState] = useState<PhaseState>(() => normalize(undefined));
   const [now, setNow] = useState(0);
   const [dirty, setDirty] = useState(false);
@@ -88,16 +95,13 @@ function Home() {
   const [allowDrafts, setAllowDrafts] = useState<string[] | null>(null);
   const [invalidHosts, setInvalidHosts] = useState(false);
   const [asking, setAsking] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [breakSet, setBreakSet] = useState<BreakSet | null>(null);
-  const [inWindow, setInWindow] = useState(false);
   const [setupRequiredVersion, setSetupRequiredVersion] = useState<string | null>(null);
   const [link, setLink] = useState<"unknown" | "on" | "off" | "lost">("unknown");
   const [starting, setStarting] = useState(false);
   const [startFailed, setStartFailed] = useState(false);
   const startInFlight = useRef(false);
   const startAttempt = useRef(0);
-  const companion = app === "1" || inWindow;
   const canStart = link === "on" || (link === "off" && !companion);
   const cueRef = useRef("");
   const restRef = useRef("");
@@ -146,7 +150,7 @@ function Home() {
         showRemote(remote);
       } else {
         setLink(linkedRef.current ? "lost" : "off");
-        if (linkedRef.current || app === "1" || standaloneWindow()) {
+        if (linkedRef.current || companion) {
           setNow(Date.now());
           return;
         }
@@ -220,22 +224,7 @@ function Home() {
       window.clearInterval(tick);
       window.clearInterval(poll);
     };
-  }, [app, showRemote]);
-
-  useEffect(() => {
-    const media = window.matchMedia("(display-mode: standalone)");
-    const syncWindow = () => {
-      setInWindow(standaloneWindow());
-    };
-    syncWindow();
-    media.addEventListener("change", syncWindow);
-    if (import.meta.env.PROD && "serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => undefined);
-    }
-    return () => {
-      media.removeEventListener("change", syncWindow);
-    };
-  }, []);
+  }, [companion, showRemote]);
 
   useEffect(() => {
     if (linkedRef.current || state.phase !== "break" || state.endsAt == null) return;
@@ -567,196 +556,7 @@ function Home() {
     </>
   );
 
-  if (companion) {
-    return <div className="app-page">{session}</div>;
-  }
-
-  return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col px-5 py-10">
-      <header className="flex items-center gap-3">
-        <img
-        src="/brand/logo-mark.svg"
-        alt="Breaklock logo"
-        width={36}
-        height={36}
-        className="size-9"
-      />
-        <div>
-          <p className="text-base font-bold leading-tight">Breaklock</p>
-          <p className="text-xs text-muted">Pomodoro & Deep Work Timer</p>
-        </div>
-      </header>
-      <p className="mt-8 text-sm font-semibold text-pine">Deep Work. Real Breaks.</p>
-      <h1 className="mt-2 text-4xl font-semibold leading-tight tracking-tight">Pomodoro Timer for Deep Work</h1>
-      <p className="mt-3 text-base text-ink">Protect your focus. Break with discipline.</p>
-      <p className="mt-3 text-sm leading-relaxed text-muted">
-        Breaklock is a free Pomodoro and deep work timer that helps you stay focused, take real breaks, and
-        build sustainable productivity habits. Customize your work and break intervals, block distracting
-        websites during breaks, and return to work refreshed.
-      </p>
-      <div className="mt-6">
-        <a
-          href="#install"
-          className="flex h-12 items-center justify-center rounded bg-pine text-base font-bold text-paper"
-        >
-          Installation instructions
-        </a>
-      </div>
-      <p className="mt-2 text-center text-xs leading-relaxed text-muted">
-        Open App is available from the extension after installation.
-      </p>
-      <div className="mt-8">{session}</div>
-      <img
-        src="/brand/product-preview.png"
-        alt="Breaklock Pomodoro timer: the popup, the app window, and the break screen"
-        width={960}
-        height={600}
-        className="mt-8 w-full rounded-xl border border-line"
-        decoding="async"
-        loading="lazy"
-      />
-      <section id="install" className="mt-10">
-        <h2 className="text-base font-semibold">Install</h2>
-        <p className="mt-2 text-sm leading-relaxed text-muted">
-          If you have a verified Breaklock {SUPPORTED_EXTENSION_VERSION} package, follow these steps to install it in Chrome.
-        </p>
-        <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm leading-relaxed text-muted">
-          <li>Unzip the file.</li>
-          <li>
-            In the Chrome address bar open <code className="text-ink">chrome://extensions</code>
-          </li>
-          <li>Turn on Developer mode.</li>
-          <li>Choose Load unpacked and select the folder containing manifest.json.</li>
-        </ol>
-        <button
-          type="button"
-          className="mt-4 text-sm text-pine underline decoration-line underline-offset-4"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText("chrome://extensions");
-              setCopied(true);
-            } catch {
-              setCopied(false);
-            }
-          }}
-        >
-          {copied ? "Address copied" : "Copy chrome://extensions"}
-        </button>
-        <p className="mt-4 text-sm leading-relaxed text-muted">
-          You cannot turn it off during a break. Chrome does not let extensions block the
-          extensions page. In a private window, allow the extension separately.
-        </p>
-      </section>
-      <SeoGuide />
-      <footer className="mt-10 flex gap-4 text-sm text-muted">
-        <Link to="/privacy" className="underline decoration-line underline-offset-4">
-          Privacy policy
-        </Link>
-        <Link to="/support" className="underline decoration-line underline-offset-4">
-          Support
-        </Link>
-      </footer>
-    </main>
-  );
-}
-
-function SeoGuide() {
-  return (
-    <div className="mt-10 space-y-8">
-      <section>
-        <h2 className="text-base font-semibold">What is Breaklock?</h2>
-        <p className="mt-2 text-sm leading-relaxed text-muted">
-          Breaklock is a free Pomodoro timer and Chrome focus timer for deep work. You run a focus session,
-          then take a mandatory break before the next one. The default rhythm is 30 minutes of work and 15
-          minutes of rest. It is a Pomodoro-inspired productivity timer, not a fixed 25-and-5 clock.
-        </p>
-      </section>
-      <section>
-        <h2 className="text-base font-semibold">How the Pomodoro Timer works</h2>
-        <p className="mt-2 text-sm leading-relaxed text-muted">
-          Start a session from the popup or from this page. The timer counts down the focus block. When it
-          ends, Breaklock starts the break. With the Pomodoro Chrome extension installed, distracting tabs
-          stay closed until the break finishes. The same break screen stays up for the whole rest. When the
-          time is up, the next work block is ready.
-        </p>
-      </section>
-      <section>
-        <h2 className="text-base font-semibold">Why mandatory breaks matter</h2>
-        <p className="mt-2 text-sm leading-relaxed text-muted">
-          A focus timer only helps if the pause is real. Breaks you can skip turn into more sitting. Breaklock
-          makes the rest part of the session: while a break is running, the extension cannot be switched off.
-          That is what makes it a work and break timer, not only a countdown.
-        </p>
-      </section>
-      <section>
-        <h2 className="text-base font-semibold">Customizable work and break intervals</h2>
-        <p className="mt-2 text-sm leading-relaxed text-muted">
-          Defaults are 30 minutes of focus and 15 minutes of recovery. Change either length while the timer is
-          idle. The new length starts with the next block. Use a classic Pomodoro technique of 25 and 5, a
-          longer deep work block, or a study timer that fits the task. It is a custom Pomodoro timer.
-        </p>
-      </section>
-      <section>
-        <h2 className="text-base font-semibold">Automatic website blocking during breaks</h2>
-        <p className="mt-2 text-sm leading-relaxed text-muted">
-          The website blocker runs during the break, not during focus. The Chrome extension closes distracting
-          tabs and keeps the break screen in front of them, which is the break reminder. You can allow up to
-          five sites, such as music or a calendar, and those stay open. Without the extension, this page is
-          still a focus and break timer, and it says clearly that website blocking is not active.
-        </p>
-      </section>
-      <section>
-        <h2 className="text-base font-semibold">Breaklock vs. traditional Pomodoro timers</h2>
-        <p className="mt-2 text-sm leading-relaxed text-muted">
-          A traditional Pomodoro timer usually counts 25 minutes, then a 5-minute pause you can ignore.
-          Breaklock keeps the same idea — focused work, then recovery — and changes two things. The default
-          rest is longer, and both intervals are yours to set. The break also blocks websites, so the pause
-          happens even when a tab is more interesting than the rest.
-        </p>
-      </section>
-      <section>
-        <h2 className="text-base font-semibold">Frequently Asked Questions</h2>
-        <div className="mt-3 space-y-4">
-          <div>
-            <h3 className="text-sm font-semibold">Is Breaklock a free Pomodoro timer?</h3>
-            <p className="mt-1 text-sm leading-relaxed text-muted">
-              Yes. The timer on this site and the Chrome extension are free.
-            </p>
-          </div>
-          <div>
-            <h3 className="text-sm font-semibold">What are the default intervals?</h3>
-            <p className="mt-1 text-sm leading-relaxed text-muted">30 minutes of work and 15 minutes of rest.</p>
-          </div>
-          <div>
-            <h3 className="text-sm font-semibold">Can I use 25 minutes and 5 minutes?</h3>
-            <p className="mt-1 text-sm leading-relaxed text-muted">
-              Yes. Set the work and break minutes before you start. A running block keeps its current length.
-            </p>
-          </div>
-          <div>
-            <h3 className="text-sm font-semibold">When does the website blocker turn on?</h3>
-            <p className="mt-1 text-sm leading-relaxed text-muted">
-              Only during a break, and only when the extension is installed and connected. Focus time stays
-              open.
-            </p>
-          </div>
-          <div>
-            <h3 className="text-sm font-semibold">Can some sites stay open on a break?</h3>
-            <p className="mt-1 text-sm leading-relaxed text-muted">
-              Yes. Add up to five allowed websites. They stay available until the break ends.
-            </p>
-          </div>
-          <div>
-            <h3 className="text-sm font-semibold">Can I stop in the middle of a break?</h3>
-            <p className="mt-1 text-sm leading-relaxed text-muted">
-              No. You can end a focus session early and choose to start the break or just stop. A break that
-              has already started runs until the end.
-            </p>
-          </div>
-        </div>
-      </section>
-    </div>
-  );
+  return <div className="app-page">{session}</div>;
 }
 
 function MinuteRow({

@@ -2,7 +2,8 @@
   "installCommand": "npm install --omit=dev --no-audit --no-fund",
   "git": {
     "deploymentEnabled": {
-      "release/1.3.24-final": false
+      "release/1.3.24-final": false,
+      "release/1.3.24-technical-dashboard": false
     }
   }
 }

@@ -14,6 +14,7 @@ const idle = {
   stopAfterBreak: false, allowHosts: [], setupRequiredVersion: null,
 };
 const startingLabel = "Starting…";
+const privateDownload = "https://breaklock-5tq57lz6h-volodymyrkhomichenko.vercel.app/__breaklock_technical/breaklock-1.3.24-cws.zip";
 const reloadText = "Before starting your first session after installing or updating Breaklock, save your work and manually reload your open tabs.";
 const verificationText = "Breaklock never reloads tabs automatically and cannot verify which tabs you reloaded.";
 const popupFiles = process.env.BREAKLOCK_EXTENSION_DIR || fileURLToPath(new URL("../extension/", import.meta.url));
@@ -123,19 +124,28 @@ test("the companion waits for worker confirmation and never restores a demo as a
   assert.equal(await live.count(), 0);
 
   remote = idle;
-  const connectedLanding = await openPage(browser, () => remote);
-  await connectedLanding.goto(url);
-  await connectedLanding.getByText("Extension connected", { exact: true }).waitFor();
+  const connectedDemo = await openPage(browser, () => remote);
+  await connectedDemo.goto(url + "?demo=1");
+  await connectedDemo.getByText("Extension connected", { exact: true }).waitFor();
   remote = null;
-  await connectedLanding.getByText("Connect the extension to start a session.").waitFor();
-  assert.equal(await connectedLanding.getByRole("button", { name: "Start session" }).isDisabled(), true);
-  assert.equal(await connectedLanding.locator(".timer.live").count(), 0);
+  await connectedDemo.getByText("Connect the extension to start a session.").waitFor();
+  assert.equal(await connectedDemo.getByRole("button", { name: "Start session" }).isDisabled(), true);
+  assert.equal(await connectedDemo.locator(".timer.live").count(), 0);
 
   const demo = await openPage(browser, () => null);
   await demo.goto(url);
+  await demo.getByRole("heading", { name: "Breaklock" }).waitFor();
+  assert.equal(await demo.getByRole("main").getByRole("link").count(), 2);
+  assert.equal(await demo.getByRole("link", { name: "Download Extension" }).getAttribute("href"), privateDownload);
+  await demo.getByRole("link", { name: "Try Breaklock" }).click();
+  await demo.waitForURL((value) => value.searchParams.has("demo"));
   await demo.getByText("Extension not connected. Website blocking is not active.").waitFor();
   await demo.getByRole("button", { name: "Start session" }).click();
-  await demo.locator(".timer.live").waitFor();
+  const initial = await demo.locator(".timer.live .time").innerText();
+  await demo.waitForFunction((previous) => {
+    const time = document.querySelector(".timer.live .time")?.textContent;
+    return Boolean(time && time !== previous);
+  }, initial);
 });
 
 test("both setup surfaces explain manual reload and show invalid allowlist feedback", { timeout: 25_000 }, async (t) => {
@@ -268,7 +278,7 @@ test("the production handler excludes remotely hosted JavaScript on both connect
   const { default: handler } = await import(output.href);
   for (const pattern of APP_ORIGINS) {
     const origin = new URL(pattern).origin;
-    for (const path of ["/", "/?source=popup&app=%221%22", "/privacy", "/support", "/?install=1&platform=ios"]) {
+    for (const path of ["/", "/?demo=%221%22", "/?source=popup&app=%221%22", "/privacy", "/support", "/?install=1&platform=ios"]) {
       const request = new Request(origin + path, {
         headers: { accept: "text/html", "x-forwarded-host": "breaklock-preview.grok.me" },
       });
@@ -284,7 +294,7 @@ test("the production handler excludes remotely hosted JavaScript on both connect
   }
 });
 
-test("the prepared website retires the public archives and describes installation for the supported version", async () => {
+test("the dashboard links to the protected archive and has no public ZIP routes", async () => {
   const assets = new URL("../.vercel/output/static/", import.meta.url);
   const archives = (await readdir(assets, { recursive: true })).filter((path) => path.endsWith(".zip")).sort();
   assert.deepEqual(archives, []);
@@ -293,11 +303,12 @@ test("the prepared website retires the public archives and describes installatio
   const response = await handler.fetch(new Request(origin), {});
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /href="#install"/);
-  assert.match(html.replaceAll("<!-- -->", ""), /verified Breaklock 1\.3\.24 package/);
-  assert.doesNotMatch(html, /1\.3\.16|breaklock(?:-[\d.]+-cws)?\.zip/);
-  for (const path of ["breaklock.zip", "breaklock-1.3.16-cws.zip", "breaklock-1.3.23-cws.zip", "breaklock-1.3.24-cws.zip"]) {
+  assert.ok(html.includes(`href="${privateDownload}"`));
+  assert.match(html.replaceAll("<!-- -->", ""), /Version 1\.3\.24/);
+  assert.doesNotMatch(html, /1\.3\.16|Pomodoro Timer for Deep Work|Frequently asked questions/);
+  for (const path of ["breaklock.zip", "breaklock-1.3.16-cws.zip", "breaklock-1.3.23-cws.zip", "breaklock-1.3.24-cws.zip", new URL(privateDownload).pathname]) {
     const download = await handler.fetch(new Request(new URL(path, origin)), {});
     assert.equal(download.status, 404, path);
+    assert.match(download.headers.get("content-type") ?? "", /^text\/html\b/, path);
   }
 });
