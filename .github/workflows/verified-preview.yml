@@ -1,0 +1,74 @@
+name: Verified Breaklock Preview
+
+on:
+  push:
+    branches: [preview/verified]
+  workflow_dispatch:
+    inputs:
+      rollback_deployment:
+        description: "Previously verified Preview deployment ID for rollback"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: breaklock-verified-preview
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    if: github.repository == 'volodymyr-khomichenko/breaklock' && github.ref == 'refs/heads/preview/verified'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: verified-preview
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Install locked dependencies and the real Chromium browser
+        if: github.event_name != 'workflow_dispatch' || inputs.rollback_deployment == ''
+        run: |
+          npm ci
+          npm ci --prefix tests/editor-fixture --ignore-scripts
+          npx playwright install --with-deps chromium
+          printf 'BREAKLOCK_CHROMIUM_PATH=%s\n' "$(node --input-type=module -e 'import { chromium } from "playwright"; console.log(chromium.executablePath());')" >> "$GITHUB_ENV"
+      - name: Verify production build and regressions
+        if: github.event_name != 'workflow_dispatch' || inputs.rollback_deployment == ''
+        run: |
+          VITE_GROK_EXTENSIONS=1 npm run build
+          npm run typecheck
+          npm run lint
+          node --test --test-isolation=none $(rg --files src -g '*.test.ts')
+          node --test --test-isolation=none $(rg --files scripts -g '*.test.mjs' | rg -v 'scripts/web-release.test.mjs')
+          node --test --test-isolation=none scripts/web-release.test.mjs
+      - name: Build the test archive and require native MV3 installation
+        if: github.event_name != 'workflow_dispatch' || inputs.rollback_deployment == ''
+        run: |
+          node scripts/verified-preview-build.mjs package
+          env -u BREAKLOCK_DOM_FIXTURE \
+            BREAKLOCK_EXTENSION_DIR="$PWD/artifacts/verified-preview/unpacked/breaklock" \
+            BREAKLOCK_REAL_EDITORS=1 \
+            node --test --test-isolation=none extension/*.test.mjs
+      - name: Build and smoke test the isolated Preview
+        if: github.event_name != 'workflow_dispatch' || inputs.rollback_deployment == ''
+        run: |
+          node scripts/verified-preview-build.mjs build
+          node scripts/verified-preview-smoke.mjs
+      - name: Verify protection, publish Preview and switch the stable alias
+        if: github.event_name != 'workflow_dispatch' || inputs.rollback_deployment == ''
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: node scripts/verified-preview-deploy.mjs publish
+      - name: Verify and restore an immutable Preview deployment
+        if: github.event_name == 'workflow_dispatch' && inputs.rollback_deployment != ''
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          ROLLBACK_DEPLOYMENT: ${{ inputs.rollback_deployment }}
+        run: node scripts/verified-preview-deploy.mjs rollback "$ROLLBACK_DEPLOYMENT"

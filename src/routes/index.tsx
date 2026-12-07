@@ -17,6 +17,7 @@ import {
 } from "@/lib/breaklock";
 import { sendToExtension, type ExtensionState } from "@/lib/extension-link";
 import { BreakScreen } from "@/components/break-screen";
+import { verifiedPreview, verifiedPreviewDownload } from "@/lib/verified-preview";
 import { applyRotation, progressPercent, snapshotSet, unlockLabel, type BreakRotation, type BreakSet } from "../../extension/break-sets.js";
 import sessionCss from "../session.css?inline";
 
@@ -597,15 +598,17 @@ function Home() {
       </p>
       <div className="mt-6">
         <a
-          href="breaklock.zip"
-          download="breaklock.zip"
+          href={verifiedPreviewDownload ?? "breaklock.zip"}
+          download={verifiedPreview?.archive ?? "breaklock.zip"}
           className="flex h-12 items-center justify-center rounded bg-pine text-base font-bold text-paper"
         >
-          {CHROME_STORE_LISTED ? "Add to Chrome" : "Download the extension"}
+          {verifiedPreview ? "Download Test Build" : CHROME_STORE_LISTED ? "Add to Chrome" : "Download the extension"}
         </a>
       </div>
       <p className="mt-2 text-center text-xs leading-relaxed text-muted">
-        Open App is inside the extension, after you install it. Version {PUBLIC_DOWNLOAD_VERSION}.
+        {verifiedPreview
+          ? `Test extension version ${verifiedPreview.version}.`
+          : `Open App is inside the extension, after you install it. Version ${PUBLIC_DOWNLOAD_VERSION}.`}
       </p>
       <div className="mt-8">{session}</div>
       <img
@@ -623,11 +626,11 @@ function Home() {
           Try the rhythm here. The extension on your computer is what blocks the tabs.
         </p>
         <a
-          href="breaklock.zip"
-          download="breaklock.zip"
+          href={verifiedPreviewDownload ?? "breaklock.zip"}
+          download={verifiedPreview?.archive ?? "breaklock.zip"}
           className="mt-4 inline-flex text-sm font-semibold text-pine"
         >
-          Download the extension
+          {verifiedPreview ? "Download Test Build" : "Download the extension"}
         </a>
         <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm leading-relaxed text-muted">
           <li>Unzip the file.</li>

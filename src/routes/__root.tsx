@@ -1,6 +1,8 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import { AuthProvider } from "@/lib/auth/provider";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
+import { VerifiedPreviewBanner } from "@/components/verified-preview-banner";
+import { verifiedPreview } from "@/lib/verified-preview";
 import appCss from "../styles.css?url";
 
 export const Route = createRootRoute({
@@ -15,6 +17,7 @@ export const Route = createRootRoute({
           "Free Pomodoro timer for Chrome with customizable focus sessions, mandatory breaks, and automatic website blocking. Build better deep work habits with Breaklock.",
       },
       { name: "theme-color", content: "#ffffff" },
+      ...(verifiedPreview ? [{ name: "robots", content: "noindex, nofollow, noarchive" }] : []),
     ],
     links: [
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
@@ -30,6 +33,7 @@ export const Route = createRootRoute({
       </head>
       <body>
         <PreviewHostBridge />
+        <VerifiedPreviewBanner />
         <AuthProvider>
           <Outlet />
         </AuthProvider>
