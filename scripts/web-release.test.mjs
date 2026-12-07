@@ -284,11 +284,20 @@ test("the production handler excludes remotely hosted JavaScript on both connect
   }
 });
 
-test("the production build keeps the public download inventory free of held candidates", async () => {
+test("the prepared website retires the public archives and describes installation for the supported version", async () => {
   const assets = new URL("../.vercel/output/static/", import.meta.url);
   const archives = (await readdir(assets, { recursive: true })).filter((path) => path.endsWith(".zip")).sort();
-  assert.deepEqual(archives, ["breaklock-1.3.16-cws.zip", "breaklock.zip"]);
-  for (const name of archives) {
-    assert.deepEqual(await readFile(new URL(name, assets)), await readFile(new URL(`../public/${name}`, import.meta.url)));
+  assert.deepEqual(archives, []);
+  const { default: handler } = await import("../.vercel/output/functions/__server.func/index.mjs");
+  const origin = "https://breaklock-two.vercel.app/";
+  const response = await handler.fetch(new Request(origin), {});
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /href="#install"/);
+  assert.match(html.replaceAll("<!-- -->", ""), /verified Breaklock 1\.3\.24 package/);
+  assert.doesNotMatch(html, /1\.3\.16|breaklock(?:-[\d.]+-cws)?\.zip/);
+  for (const path of ["breaklock.zip", "breaklock-1.3.16-cws.zip", "breaklock-1.3.23-cws.zip", "breaklock-1.3.24-cws.zip"]) {
+    const download = await handler.fetch(new Request(new URL(path, origin)), {});
+    assert.equal(download.status, 404, path);
   }
 });

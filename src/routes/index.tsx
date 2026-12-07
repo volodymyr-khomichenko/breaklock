@@ -63,8 +63,7 @@ export const Route = createFileRoute("/")({
 });
 
 const STORAGE_KEY = "breaklock";
-const CHROME_STORE_LISTED = false;
-const PUBLIC_DOWNLOAD_VERSION = "1.3.16";
+const SUPPORTED_EXTENSION_VERSION = "1.3.24";
 
 function save(state: PhaseState, cue: string, restCue = "") {
   try {
@@ -597,15 +596,14 @@ function Home() {
       </p>
       <div className="mt-6">
         <a
-          href="breaklock.zip"
-          download="breaklock.zip"
+          href="#install"
           className="flex h-12 items-center justify-center rounded bg-pine text-base font-bold text-paper"
         >
-          {CHROME_STORE_LISTED ? "Add to Chrome" : "Download the extension"}
+          Installation instructions
         </a>
       </div>
       <p className="mt-2 text-center text-xs leading-relaxed text-muted">
-        Open App is inside the extension, after you install it. Version {PUBLIC_DOWNLOAD_VERSION}.
+        Open App is available from the extension after installation.
       </p>
       <div className="mt-8">{session}</div>
       <img
@@ -617,25 +615,18 @@ function Home() {
         decoding="async"
         loading="lazy"
       />
-      <section className="mt-10">
+      <section id="install" className="mt-10">
         <h2 className="text-base font-semibold">Install</h2>
         <p className="mt-2 text-sm leading-relaxed text-muted">
-          Try the rhythm here. The extension on your computer is what blocks the tabs.
+          If you have a verified Breaklock {SUPPORTED_EXTENSION_VERSION} package, follow these steps to install it in Chrome.
         </p>
-        <a
-          href="breaklock.zip"
-          download="breaklock.zip"
-          className="mt-4 inline-flex text-sm font-semibold text-pine"
-        >
-          Download the extension
-        </a>
         <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm leading-relaxed text-muted">
           <li>Unzip the file.</li>
           <li>
             In the Chrome address bar open <code className="text-ink">chrome://extensions</code>
           </li>
           <li>Turn on Developer mode.</li>
-          <li>Choose Load unpacked and select the breaklock folder.</li>
+          <li>Choose Load unpacked and select the folder containing manifest.json.</li>
         </ol>
         <button
           type="button"
