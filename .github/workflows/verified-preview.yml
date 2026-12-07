@@ -43,8 +43,12 @@ jobs:
           VITE_GROK_EXTENSIONS=1 npm run build
           npm run typecheck
           npm run lint
-          node --test --test-isolation=none $(rg --files src -g '*.test.ts')
-          node --test --test-isolation=none $(rg --files scripts -g '*.test.mjs' | rg -v 'scripts/web-release.test.mjs')
+          mapfile -t source_tests < <(git ls-files -- 'src/*.test.ts')
+          mapfile -t tooling_tests < <(git ls-files -- 'scripts/*.test.mjs' ':(exclude)scripts/web-release.test.mjs')
+          test "${#source_tests[@]}" -gt 0
+          test "${#tooling_tests[@]}" -gt 0
+          node --test --test-isolation=none "${source_tests[@]}"
+          node --test --test-isolation=none "${tooling_tests[@]}"
           node --test --test-isolation=none scripts/web-release.test.mjs
       - name: Build the test archive and require native MV3 installation
         if: github.event_name != 'workflow_dispatch' || inputs.rollback_deployment == ''
