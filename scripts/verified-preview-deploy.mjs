@@ -194,6 +194,15 @@ await replaceVerifiedAlias(next.id, previous, {
 console.log(`Verified Preview https://${alias} deployment ${next.id}, previous ${previous}`);
 if (process.env.GITHUB_STEP_SUMMARY) {
   const { appendFileSync } = await import("node:fs");
-  appendFileSync(process.env.GITHUB_STEP_SUMMARY,
-    `Verified Preview deployment \`${next.id}\`. Previous deployment \`${previous}\`.\n`);
+  const { archive, version, commit, sha256 } = verifiedMetadata;
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+    `## [Verified Preview](https://${alias}/)`,
+    ``,
+    `- Version \`${version}\``,
+    `- Commit \`${commit}\``,
+    `- [Protected test archive](https://${alias}${assetPrefix}${archive})`,
+    `- Archive SHA-256 \`${sha256}\``,
+    `- Deployment \`${next.id}\`, previous \`${previous}\``,
+    ``,
+  ].join("\n"));
 }

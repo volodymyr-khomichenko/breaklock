@@ -1,11 +1,11 @@
 /* global chrome */
 import assert from "node:assert/strict";
-import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { serveEditor } from "../tests/editor-fixture/server.mjs";
@@ -57,7 +57,7 @@ async function fixture(t, url, frameContext) {
   }
   if (domFixture) return createDomFixture(context, url, frameContext);
 
-  let worker = context.serviceWorkers()[0] ??
+  const worker = context.serviceWorkers()[0] ??
     await context.waitForEvent("serviceworker", { timeout: 8_000 }).catch((cause) => {
       throw new Error("Browser fixture loaded no Breaklock service worker. Use Chromium with unpacked extensions enabled.", { cause });
     });
@@ -81,21 +81,29 @@ async function fixture(t, url, frameContext) {
       // Stop the popup's periodic polling before stopping the worker.
       await commands.goto(new URL("icons/icon32.png", workerUrl).href);
       const cdp = await context.newCDPSession(commands);
+      async function waitForWorker(running) {
+        const deadline = performance.now() + 8_000;
+        do {
+          const { targetInfos } = await cdp.send("Target.getTargets");
+          if (targetInfos.some(({ type, url }) => type === "service_worker" && url === workerUrl) === running) return;
+          await delay(50);
+        } while (performance.now() < deadline);
+        assert.fail(`Chromium did not report the Breaklock worker as ${running ? "running" : "stopped"}`);
+      }
       try {
         await cdp.send("ServiceWorker.enable");
-        const detached = once(worker, "close");
         await cdp.send("ServiceWorker.stopAllWorkers");
-        await detached;
+        // A Chrome worker restart can reuse Playwright's Worker object. Check
+        // Chromium's target list for an actual stop before opening the editor.
+        await waitForWorker(false);
+        t.diagnostic("Chromium confirmed the MV3 worker stopped before editor navigation");
+        await page.goto(url, { timeout: 10_000 });
+        await waitForWorker(true);
+        t.diagnostic("Chromium confirmed the MV3 worker restarted on editor navigation");
       } finally {
         await cdp.detach();
       }
-      assert.equal(context.serviceWorkers().some((item) => item.url() === workerUrl), false);
-      const restarted = context.waitForEvent("serviceworker", {
-        predicate: (item) => item.url() === workerUrl, timeout: 10_000,
-      });
-      const tab = await context.newPage();
-      [worker] = await Promise.all([restarted, tab.goto(url)]);
-      return tab;
+      return page;
     },
     async start(allowHosts = []) {
       // Drive the real service worker from an expired focus block, like the phase alarm.

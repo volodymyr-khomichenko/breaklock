@@ -63,16 +63,14 @@ jobs:
         run: |
           node scripts/verified-preview-build.mjs build
           node scripts/verified-preview-smoke.mjs
-      - name: Verify protection, publish Preview and switch the stable alias
-        if: github.event_name != 'workflow_dispatch' || inputs.rollback_deployment == ''
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
-        run: node scripts/verified-preview-deploy.mjs publish
-      - name: Verify and restore an immutable Preview deployment
-        if: github.event_name == 'workflow_dispatch' && inputs.rollback_deployment != ''
+      - name: Verify protection and update the stable Preview alias
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           ROLLBACK_DEPLOYMENT: ${{ inputs.rollback_deployment }}
-        run: node scripts/verified-preview-deploy.mjs rollback "$ROLLBACK_DEPLOYMENT"
+        run: |
+          if [[ -n "$ROLLBACK_DEPLOYMENT" ]]; then
+            node scripts/verified-preview-deploy.mjs rollback "$ROLLBACK_DEPLOYMENT"
+          else
+            node scripts/verified-preview-deploy.mjs publish
+          fi
