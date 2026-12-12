@@ -6,6 +6,7 @@ import { APP_ORIGINS, APP_URL, isAppUrl } from "./link.js";
 import { externalSenderAllowed, parseCommand } from "./messages.js";
 import { REVIEW_URL, reviewMessage, rotateReview } from "./reviews.js";
 import { presetValues, readPresets } from "./presets.js";
+import { claimReminder, isReminderAlarm, playReminder, reminderMode, scheduleReminders } from "./reminders.js";
 
 const KEYS = ["enabled", "workMinutes", "breakMinutes", "phase", "endsAt", "stopAfterBreak", "allowHosts", "allowHost"];
 
@@ -154,6 +155,9 @@ async function commit(prev, next) {
     await releaseTabs();
   }
   await bestEffort(() => paint(stored));
+  if (prev.phase !== stored.phase || prev.endsAt !== stored.endsAt) {
+    await bestEffort(() => scheduleReminders(stored));
+  }
   await bestEffort(async () => {
     if (motion === "inject") {
       await notify("Breaklock", `Sites are closed for ${stored.breakMinutes} min.`);
@@ -185,6 +189,7 @@ async function sync() {
 
 async function resume() {
   const synced = await sync();
+  await bestEffort(() => scheduleReminders(synced));
   if (resumePlan(synced, Date.now()) !== "reinforce") return synced;
   await reinforce(synced.allowHosts);
   return synced;
@@ -284,7 +289,18 @@ function onCommand(message, sender, sendResponse, external = false) {
       sendResponse({ error: "rejected" });
       return;
     }
-    if (!external && sender.id === chrome.runtime.id && sender.url === chrome.runtime.getURL("popup.html") &&
+    const popup = !external && sender.id === chrome.runtime.id && sender.url === chrome.runtime.getURL("popup.html");
+    if (popup && (message?.type === "reminder-get" || message?.type === "reminder-set")) {
+      if (message.type === "reminder-set") {
+        if (!["voice", "sound", "off"].includes(message.mode)) return sendResponse({ error: "Invalid reminder mode." });
+        await chrome.storage.local.set({ reminderMode: message.mode });
+        const state = await sync();
+        await bestEffort(() => scheduleReminders(state));
+      }
+      const { reminderMode: mode } = await chrome.storage.local.get(["reminderMode"]);
+      return sendResponse({ mode: reminderMode(mode) });
+    }
+    if (popup &&
         ["presets-get", "preset-apply", "preset-save", "preset-delete"].includes(message?.type)) {
       const { presets: stored } = await chrome.storage.local.get(["presets"]);
       const presets = readPresets(stored);
@@ -386,6 +402,7 @@ async function getFrameContext(sender) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.target === "focus-audio") return false;
   if (message?.type === "open-review" && sender.id === chrome.runtime.id && sender.frameId === 0) {
     enqueue(async () => {
       const state = await sync();
@@ -404,6 +421,14 @@ chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) =>
 );
 
 chrome.alarms.onAlarm.addListener((alarm) => {
+  if (isReminderAlarm(alarm.name)) {
+    void enqueue(async () => {
+      const state = await sync();
+      const playback = await claimReminder(state, alarm);
+      if (playback) void bestEffort(() => playReminder(playback));
+    }).catch(() => undefined);
+    return;
+  }
   if (alarm.name !== "phase" && alarm.name !== "watch" && alarm.name !== "badge") return;
   enqueue(async () => {
     const state = await sync();

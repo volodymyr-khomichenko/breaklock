@@ -11,7 +11,7 @@
       "https://breaklock-volodymyrkhomichenko.vercel.app/*"
     ]
   },
-  "permissions": ["storage", "alarms", "tabs", "scripting", "notifications"],
+  "permissions": ["storage", "alarms", "tabs", "scripting", "notifications", "offscreen"],
   "host_permissions": ["http://*/*", "https://*/*"],
   "content_scripts": [
     {

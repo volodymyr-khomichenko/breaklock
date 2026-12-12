@@ -153,6 +153,7 @@ function paint() {
   toggleEl.classList.toggle("secondary", state.phase !== "off");
   const setupPending = state.phase === "off" && Boolean(state.setupRequiredVersion);
   document.querySelector("#presets").hidden = running || setupPending;
+  document.querySelector("#reminder-settings").hidden = setupPending;
   setupEl.hidden = !setupPending;
   toggleEl.hidden = setupPending || (asking && state.phase === "work");
   choiceEl.hidden = !(asking && state.phase === "work");
@@ -187,6 +188,22 @@ function showState(next) {
 }
 
 mountPresets(showState);
+
+const reminderEl = document.querySelector("#reminder-mode");
+async function reminderPreference(type, mode) {
+  try {
+    const result = await chrome.runtime.sendMessage({ type, mode });
+    if (result?.mode) reminderEl.value = result.mode;
+  } catch {
+    /* Keep the timer usable if the worker cannot store the preference. */
+  }
+  reminderEl.disabled = false;
+}
+reminderEl.addEventListener("change", () => {
+  reminderEl.disabled = true;
+  void reminderPreference("reminder-set", reminderEl.value);
+});
+void reminderPreference("reminder-get");
 
 toggleEl.addEventListener("click", () => {
   if (!state || state.phase === "break") return;

@@ -38,3 +38,5 @@ button:disabled { opacity: 0.55; cursor: default; }
 .preset-form label { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 6px; }
 .preset-form input, .preset-form select { width: 100%; min-width: 0; font: inherit; padding: 5px; border: 1px solid var(--line); border-radius: 4px; }
 #preset-status:empty { display: none; }
+.reminder-setting:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.reminder-setting select { min-height: 32px; border: 1px solid var(--line); border-radius: 4px; background: white; color: var(--ink); font: inherit; }
