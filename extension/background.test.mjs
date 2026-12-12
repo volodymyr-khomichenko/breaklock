@@ -13,6 +13,31 @@ const tabs = [
 
 let workerInstance = 0;
 
+test("presets preserve legacy durations, support CRUD and apply only while idle", async (t) => {
+  const { chrome, request, start, state } = workerFixture(t, { workMinutes: 23, breakMinutes: 7, setupAcknowledgedVersion: "1.3.19" });
+  await start();
+  const sender = { id: chrome.runtime.id, url: chrome.runtime.getURL("popup.html") };
+  const call = (message) => request(message, false, sender);
+  assert.deepEqual((await call({ type: "presets-get" })).presets.map(({ name, workMinutes, breakMinutes }) =>
+    [name, workMinutes, breakMinutes]), [["Quick Focus", 30, 10], ["Balanced Focus", 45, 15], ["Deep Work", 60, 30]]);
+  assert.equal(state.workMinutes, 23);
+  assert.equal(state.breakMinutes, 7);
+  assert.ok((await call({ type: "preset-save", name: "Invalid", workMinutes: 181, breakMinutes: 2 })).error);
+  const { id } = await call({ type: "preset-save", name: " Call prep ", workMinutes: 22, breakMinutes: 5 });
+  assert.ok(id);
+  await call({ type: "preset-save", id, name: "Prep", workMinutes: 21, breakMinutes: 6 });
+  assert.equal((await call({ type: "presets-get" })).presets.find((preset) => preset.id === id).name, "Prep");
+  assert.equal((await call({ type: "preset-apply", id })).state.workMinutes, 21);
+  assert.equal(state.breakMinutes, 6);
+  await request({ type: "enable" });
+  assert.ok((await call({ type: "preset-apply", id: "deep" })).error);
+  await request({ type: "settings", workMinutes: 31, allowHosts: ["example.com"] });
+  assert.equal(state.workMinutes, 21);
+  assert.deepEqual(state.allowHosts, ["example.com"]);
+  await request({ type: "disable" });
+  assert.equal((await call({ type: "preset-delete", id })).presets.some((preset) => preset.id === id), false);
+});
+
 test("only the extension's top-frame review action can open the protected Store page during a break", async (t) => {
   const { chrome, request, start } = workerFixture(t, { enabled: true, phase: "break", endsAt: Date.now() + 120_000 });
   const opened = [];
@@ -57,7 +82,7 @@ function workerFixture(t, state = {}) {
       if (target.tabId === 5 && target.allFrames) await fail();
     } },
     runtime: {
-      id: "test-extension", getURL: () => "chrome-extension://test-extension/",
+      id: "test-extension", getURL: (path = "") => `chrome-extension://test-extension/${path}`,
       onMessage: event("message"), onMessageExternal: event("external"),
       onInstalled: event("installed"), onStartup: event("startup"),
     },

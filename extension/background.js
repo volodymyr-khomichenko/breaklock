@@ -5,6 +5,7 @@ import { planLiveInjection, resumePlan, sessionPlan } from "./guard.js";
 import { APP_ORIGINS, APP_URL, isAppUrl } from "./link.js";
 import { externalSenderAllowed, parseCommand } from "./messages.js";
 import { REVIEW_URL, reviewMessage, rotateReview } from "./reviews.js";
+import { presetValues, readPresets } from "./presets.js";
 
 const KEYS = ["enabled", "workMinutes", "breakMinutes", "phase", "endsAt", "stopAfterBreak", "allowHosts", "allowHost"];
 
@@ -283,6 +284,31 @@ function onCommand(message, sender, sendResponse, external = false) {
       sendResponse({ error: "rejected" });
       return;
     }
+    if (!external && sender.id === chrome.runtime.id && sender.url === chrome.runtime.getURL("popup.html") &&
+        ["presets-get", "preset-apply", "preset-save", "preset-delete"].includes(message?.type)) {
+      const { presets: stored } = await chrome.storage.local.get(["presets"]);
+      const presets = readPresets(stored);
+      if (message.type === "presets-get") return sendResponse({ presets });
+      const current = await sync();
+      if (current.phase !== "off") return sendResponse({ error: "Stop the session before changing presets." });
+      const existing = presets.findIndex(({ id }) => id === message.id);
+      if (message.type === "preset-save") {
+        const values = presetValues(message);
+        if (!values || (message.id && existing < 0)) return sendResponse({ error: "Enter a valid name and durations." });
+        const id = existing < 0 ? crypto.randomUUID() : presets[existing].id;
+        presets.splice(existing < 0 ? presets.length : existing, existing < 0 ? 0 : 1, { id, ...values });
+        await chrome.storage.local.set({ presets });
+        return sendResponse({ presets, id });
+      }
+      if (existing < 0) return sendResponse({ error: "That preset is unavailable." });
+      if (message.type === "preset-delete") {
+        presets.splice(existing, 1);
+        await chrome.storage.local.set({ presets });
+        return sendResponse({ presets });
+      }
+      const { workMinutes, breakMinutes } = presets[existing];
+      return sendResponse({ state: await commit(current, { ...current, workMinutes, breakMinutes }) });
+    }
     const command = parseCommand(message);
     if (!command) {
       sendResponse({ error: "rejected" });
@@ -334,8 +360,10 @@ function onCommand(message, sender, sendResponse, external = false) {
         return;
       }
       let next = current;
-      if (typeof command.workMinutes === "number") next = setMinutes(next, "work", command.workMinutes);
-      if (typeof command.breakMinutes === "number") next = setMinutes(next, "break", command.breakMinutes);
+      if (current.phase === "off") {
+        if (typeof command.workMinutes === "number") next = setMinutes(next, "work", command.workMinutes);
+        if (typeof command.breakMinutes === "number") next = setMinutes(next, "break", command.breakMinutes);
+      }
       if (Array.isArray(command.allowHosts)) next = setHosts(next, command.allowHosts);
       sendResponse(same(current, next) ? current : await commit(current, next));
       return;

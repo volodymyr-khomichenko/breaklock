@@ -2,6 +2,7 @@
 import { formatRemaining, normalizeHost } from "./cycle.js";
 import { progressPercent, unlockLabel } from "./break-sets.js";
 import { addHostRow, commitHostEnter, removeHostRow, rowHasRemove, rowsForSaved } from "./hosts.js";
+import { mountPresets } from "./presets-popup.js";
 
 const phaseEl = document.querySelector("#phase");
 const timeEl = document.querySelector("#time");
@@ -151,6 +152,7 @@ function paint() {
   toggleEl.classList.toggle("primary", state.phase === "off");
   toggleEl.classList.toggle("secondary", state.phase !== "off");
   const setupPending = state.phase === "off" && Boolean(state.setupRequiredVersion);
+  document.querySelector("#presets").hidden = running || setupPending;
   setupEl.hidden = !setupPending;
   toggleEl.hidden = setupPending || (asking && state.phase === "work");
   choiceEl.hidden = !(asking && state.phase === "work");
@@ -171,6 +173,10 @@ function paint() {
 async function call(message) {
   const next = await chrome.runtime.sendMessage(message);
   if (!next || next.error) return;
+  showState(next);
+}
+
+function showState(next) {
   if (state && next.phase === "break" && !next.breakSet && state.breakSet) next.breakSet = state.breakSet;
   if (state && next.phase !== state.phase) {
     dirty = false;
@@ -179,6 +185,8 @@ async function call(message) {
   state = next;
   paint();
 }
+
+mountPresets(showState);
 
 toggleEl.addEventListener("click", () => {
   if (!state || state.phase === "break") return;

@@ -57,6 +57,20 @@
           </div>
         </div>
       </section>
+      <section id="presets" class="panel" hidden aria-label="Session presets">
+        <div id="preset-options" class="preset-options"></div>
+        <details>
+          <summary>Manage presets</summary>
+          <form id="preset-form" class="preset-form">
+            <label>Preset <select name="preset"></select></label>
+            <label>Name <input name="title" required maxlength="48" /></label>
+            <label>Focus minutes <input name="focus" type="number" min="1" max="180" required /></label>
+            <label>Break minutes <input name="rest" type="number" min="1" max="120" required /></label>
+            <div class="choice"><button type="submit">Save preset</button><button id="delete-preset" type="button" hidden>Delete preset</button></div>
+          </form>
+        </details>
+        <p id="preset-status" class="hint" role="status"></p>
+      </section>
       <details>
         <summary id="host-count" class="host-count">Allowed websites (0)</summary>
         <div class="hosts">
