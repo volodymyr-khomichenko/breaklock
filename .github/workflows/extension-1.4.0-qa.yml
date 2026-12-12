@@ -1,0 +1,35 @@
+name: Breaklock 1.4.0 native extension QA
+
+on:
+  push:
+    branches: [release/1.4.0-find-your-rhythm]
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Install locked dependencies and Chrome for Testing
+        run: |
+          npm ci
+          npm ci --prefix tests/editor-fixture --ignore-scripts
+          npx playwright install --with-deps chromium
+          printf 'BREAKLOCK_CHROMIUM_PATH=%s\n' "$(node --input-type=module -e 'import { chromium } from "playwright"; console.log(chromium.executablePath());')" >> "$GITHUB_ENV"
+      - name: Test the unpacked candidate in real MV3 mode
+        run: |
+          BREAKLOCK_PACKAGE_DIR="$RUNNER_TEMP/breaklock" npm run pack:extension
+          unzip -tq "$RUNNER_TEMP/breaklock/breaklock-1.4.0-cws.zip"
+          unzip -q "$RUNNER_TEMP/breaklock/breaklock-1.4.0-cws.zip" -d "$RUNNER_TEMP/breaklock/extension"
+          BREAKLOCK_EXTENSION_DIR="$RUNNER_TEMP/breaklock/extension" BREAKLOCK_REAL_EDITORS=1 BREAKLOCK_NATIVE_REMINDERS=1 node --test --test-isolation=none extension/*.test.mjs
+      - name: Check the live Store review URL
+        run: |
+          curl --location --silent --show-error --max-time 15 --output /dev/null --write-out 'Store reviews HTTP %{http_code}\n' 'https://chromewebstore.google.com/detail/mjjidmlampekflkmmdamechmpkidpngf/reviews'

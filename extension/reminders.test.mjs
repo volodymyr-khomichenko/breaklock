@@ -62,23 +62,22 @@ test("native Chrome plays offscreen with the popup closed", {
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker", { timeout: 8_000 });
   const popup = await context.newPage();
   await popup.goto(new URL("popup.html", worker.url()).href);
-  await popup.getByRole("combobox", { name: "Focus reminder" }).isHidden();
   await popup.evaluate(async () => {
     await chrome.runtime.sendMessage({ type: "acknowledge-setup", version: chrome.runtime.getManifest().version });
   });
   await popup.reload();
   const mode = popup.getByRole("combobox", { name: "Focus reminder" });
+  await worker.evaluate(() => chrome.storage.local.set({
+    phase: "work", enabled: true, workMinutes: 2, endsAt: Date.now() + 65_000,
+  }));
   await mode.selectOption("sound");
+  await popup.locator("#reminder-mode:enabled").waitFor();
   await worker.evaluate(() => chrome.storage.local.get(["reminderMode"]).then((state) => {
     if (state.reminderMode !== "sound") throw new Error("The popup did not save the sound preference.");
   }));
   await popup.close();
   const result = await worker.evaluate(async () => {
-    const { playReminder, scheduleReminders } = await import(chrome.runtime.getURL("reminders.js"));
-    const endsAt = Date.now() + 63_000;
-    const focus = { phase: "work", enabled: true, workMinutes: 2, endsAt };
-    await chrome.storage.local.set(focus);
-    await scheduleReminders(focus);
+    const { endsAt } = await chrome.storage.local.get(["endsAt"]);
     for (let attempt = 0; attempt < 80; attempt += 1) {
       const { reminderReceipt } = await chrome.storage.local.get(["reminderReceipt"]);
       const contexts = await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] });
@@ -86,7 +85,7 @@ test("native Chrome plays offscreen with the popup closed", {
         await chrome.storage.local.set({ reminderMode: "voice" });
         return {
           receipt: reminderReceipt.minutes,
-          voice: await playReminder({ target: "focus-audio", mode: "voice", minutes: 1, endsAt, expiresAt: Date.now() + 4_000 }),
+          voice: await chrome.runtime.sendMessage({ target: "focus-audio", mode: "voice", minutes: 1, endsAt, expiresAt: Date.now() + 4_000 }),
         };
       }
       await new Promise((resolve) => setTimeout(resolve, 150));

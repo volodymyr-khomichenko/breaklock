@@ -1,4 +1,4 @@
-/* global chrome, Audio */
+/* global chrome */
 let playing = null;
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
