@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Breaklock Statistics</title>
+    <link rel="stylesheet" href="ui.css" />
+    <link rel="stylesheet" href="statistics.css" />
+  </head>
+  <body>
+    <main>
+      <header class="brand"><img src="icons/icon32.png" alt="" />Breaklock</header>
+      <div><h1>Statistics</h1><p class="note">Recorded timer activity on this device.</p></div>
+      <div id="daily" class="daily"></div>
+      <p id="insight" class="note" hidden></p>
+      <section class="panel">
+        <div class="history-header"><h2>History</h2><label>Period <select id="period"><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select></label></div>
+        <p id="empty" class="note" hidden>No timer activity recorded for this period.</p>
+        <ul id="history" class="history"></ul>
+      </section>
+      <div><button id="clear" type="button">Clear statistics</button></div>
+      <p id="status" class="note" role="status" hidden></p>
+    </main>
+    <script type="module" src="statistics-page.js"></script>
+  </body>
+</html>

@@ -40,3 +40,4 @@ button:disabled { opacity: 0.55; cursor: default; }
 #preset-status:empty { display: none; }
 .reminder-setting:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
 .reminder-setting select { min-height: 32px; border: 1px solid var(--line); border-radius: 4px; background: white; color: var(--ink); font: inherit; }
+.popup-tools { display: flex; gap: 8px; }

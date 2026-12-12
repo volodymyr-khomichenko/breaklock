@@ -154,6 +154,7 @@ function paint() {
   const setupPending = state.phase === "off" && Boolean(state.setupRequiredVersion);
   document.querySelector("#presets").hidden = running || setupPending;
   document.querySelector("#reminder-settings").hidden = setupPending;
+  document.querySelector("#open-statistics").hidden = setupPending;
   setupEl.hidden = !setupPending;
   toggleEl.hidden = setupPending || (asking && state.phase === "work");
   choiceEl.hidden = !(asking && state.phase === "work");
@@ -223,6 +224,10 @@ document.querySelector("#acknowledge-setup").addEventListener("click", () => {
 
 openAppEl.addEventListener("click", () => {
   void chrome.runtime.sendMessage({ type: "open-app" });
+});
+
+document.querySelector("#open-statistics").addEventListener("click", () => {
+  void chrome.tabs.create({ url: chrome.runtime.getURL("statistics.html") });
 });
 
 document.querySelector("#take-break").addEventListener("click", () => {

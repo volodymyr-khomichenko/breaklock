@@ -1,0 +1,19 @@
+main { width: min(100%, 600px); }
+h1, h2, p { margin: 0; }
+h1 { font-size: 26px; }
+h2 { font-size: 16px; }
+.note { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.daily { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+dl { margin: 10px 0 0; }
+dl div, .history-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+dl div { font-size: 13px; padding-block: 4px; }
+dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+select, #clear { padding: 5px 8px; font: inherit; }
+.history { list-style: none; margin: 8px 0 0; padding: 0; }
+.history li { padding-block: 8px; border-bottom: 1px solid var(--line); }
+.comparison { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 12px; margin-top: 5px; }
+.comparison meter { display: block; width: 100%; height: 9px; }
+.focus meter { accent-color: var(--accent); }
+.break meter { accent-color: #64748b; }
+.history-header + .note { margin-top: 10px; }
+@media (max-width: 460px) { .daily { grid-template-columns: 1fr; } }

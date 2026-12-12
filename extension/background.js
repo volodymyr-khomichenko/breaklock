@@ -7,6 +7,7 @@ import { externalSenderAllowed, parseCommand } from "./messages.js";
 import { REVIEW_URL, reviewMessage, rotateReview } from "./reviews.js";
 import { presetValues, readPresets } from "./presets.js";
 import { claimReminder, isReminderAlarm, playReminder, reminderMode, scheduleReminders } from "./reminders.js";
+import { observeStatistics } from "./statistics.js";
 
 const KEYS = ["enabled", "workMinutes", "breakMinutes", "phase", "endsAt", "stopAfterBreak", "allowHosts", "allowHost"];
 
@@ -15,6 +16,33 @@ const setupKey = "setupAcknowledgedVersion";
 
 let chain = Promise.resolve();
 let openingAppWindowId;
+let statistics;
+let observedThisBrowser;
+
+async function readStatistics() {
+  if (statistics === undefined) {
+    const stored = await chrome.storage.local.get(["statistics"]);
+    statistics = stored.statistics ?? null;
+  }
+  if (observedThisBrowser === undefined) {
+    const storage = chrome.storage.session;
+    observedThisBrowser = Boolean((await storage?.get(["statisticsStarted"]))?.statisticsStarted);
+  }
+}
+
+async function statisticsUpdate(previous, next, now, options) {
+  await readStatistics();
+  const value = observeStatistics(statistics, previous, next, now, { ...options, continuous: observedThisBrowser });
+  return value === statistics ? undefined : value;
+}
+
+async function rememberStatistics(value) {
+  if (value) statistics = value;
+  if (!observedThisBrowser) {
+    await chrome.storage.session?.set({ statisticsStarted: true });
+    observedThisBrowser = true;
+  }
+}
 
 function enqueue(task) {
   const run = chain.then(task, task);
@@ -142,12 +170,21 @@ function notify(title, message) {
   });
 }
 
-async function commit(prev, next) {
+async function commit(prev, next, { now = Date.now(), complete = false } = {}) {
   const breakRotation = applyRotation(prev.breakRotation, next);
   const { setupRequiredVersion, ...timer } = next;
   const reviewRotation = rotateReview(prev.reviewRotation, next);
   const stored = { ...timer, breakRotation, breakSet: snapshotSet(breakRotation.setId), reviewRotation, reviewMessage: reviewMessage(reviewRotation) };
-  await chrome.storage.local.set(stored);
+  let recorded;
+  await bestEffort(async () => { recorded = await statisticsUpdate(prev, next, now, { complete }); });
+  try {
+    await chrome.storage.local.set(recorded ? { ...stored, statistics: recorded } : stored);
+  } catch (error) {
+    if (!recorded) throw error;
+    recorded = undefined;
+    await chrome.storage.local.set(stored);
+  }
+  await bestEffort(() => rememberStatistics(recorded));
   const motion = sessionPlan(prev.phase, stored.phase);
   if (motion === "inject") {
     await reinforce(stored.allowHosts);
@@ -172,7 +209,8 @@ async function commit(prev, next) {
 
 async function sync() {
   const prev = await read();
-  const next = catchUp(prev, Date.now());
+  const now = Date.now();
+  const next = catchUp(prev, now);
   const rotation = applyRotation(prev.breakRotation, next);
   const storedRotation = prev.breakRotation || {};
   const rotationSame =
@@ -181,8 +219,13 @@ async function sync() {
     JSON.stringify(storedRotation.bag || []) === JSON.stringify(rotation.bag);
   const missingReview = next.phase === "break" && prev.reviewRotation?.breakId !== next.endsAt;
   if (!same(prev, next) || !rotationSame || missingReview || breakSetNeedsPersist(next, rotation, prev.storedBreakSet)) {
-    return commit(prev, next);
+    return commit(prev, next, { now, complete: true });
   }
+  await bestEffort(async () => {
+    const recorded = await statisticsUpdate(prev, next, now);
+    if (recorded) await chrome.storage.local.set({ statistics: recorded });
+    await rememberStatistics(recorded);
+  });
   await bestEffort(() => paint(next));
   return publish(next);
 }
@@ -290,6 +333,18 @@ function onCommand(message, sender, sendResponse, external = false) {
       return;
     }
     const popup = !external && sender.id === chrome.runtime.id && sender.url === chrome.runtime.getURL("popup.html");
+    const statisticsPage = !external && sender.id === chrome.runtime.id && sender.url === chrome.runtime.getURL("statistics.html");
+    if (statisticsPage && (message?.type === "statistics-get" || message?.type === "statistics-clear")) {
+      const current = await sync();
+      await readStatistics();
+      if (message.type === "statistics-clear") {
+        const now = Date.now();
+        const cleared = observeStatistics(null, current, current, now, { force: true, continuous: false });
+        await chrome.storage.local.set({ statistics: cleared });
+        await rememberStatistics(cleared);
+      }
+      return sendResponse({ days: statistics?.days ?? {} });
+    }
     if (popup && (message?.type === "reminder-get" || message?.type === "reminder-set")) {
       if (message.type === "reminder-set") {
         if (!["voice", "sound", "off"].includes(message.mode)) return sendResponse({ error: "Invalid reminder mode." });
