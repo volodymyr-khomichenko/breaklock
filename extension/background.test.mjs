@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { REVIEW_URL } from "./reviews.js";
+import { isProtectedBrowserPage } from "./guard.js";
 
 const tabs = [
   { id: 1, url: "https://blocked.example" },
@@ -10,6 +12,22 @@ const tabs = [
 ];
 
 let workerInstance = 0;
+
+test("only the extension's top-frame review action can open the protected Store page during a break", async (t) => {
+  const { chrome, request, start } = workerFixture(t, { enabled: true, phase: "break", endsAt: Date.now() + 120_000 });
+  const opened = [];
+  chrome.tabs.create = async ({ url }) => opened.push(url);
+  await start();
+  const sender = { id: chrome.runtime.id, frameId: 0, url: "https://breaklock-two.vercel.app/" };
+  await request({ type: "get" });
+  assert.deepEqual(opened, []);
+  assert.ok((await request({ type: "open-review" }, true, sender)).error);
+  assert.ok((await request({ type: "open-review" }, false, { ...sender, frameId: 1 })).error);
+  assert.deepEqual(opened, []);
+  await request({ type: "open-review", url: "https://example.com" }, false, sender);
+  assert.deepEqual(opened, [REVIEW_URL]);
+  assert.equal(isProtectedBrowserPage(REVIEW_URL), true);
+});
 
 function workerFixture(t, state = {}) {
   const injections = [];

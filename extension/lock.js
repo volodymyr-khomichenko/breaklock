@@ -1,5 +1,6 @@
 /* global chrome */
 import { formatBreak, progressPercent, snapshotSet, unlockLabel } from "./break-sets.js";
+import { REVIEW_URL } from "./reviews.js";
 
 const statusEl = document.querySelector("#status");
 const eyebrowEl = document.querySelector("#eyebrow");
@@ -12,6 +13,9 @@ const sloganEl = document.querySelector("#slogan");
 const subtitleEl = document.querySelector("#subtitle");
 const ideasEl = document.querySelector("#ideas");
 const cardsEl = document.querySelector("#cards");
+const feedbackEl = document.querySelector("#feedback");
+const reviewCopyEl = document.querySelector("#review-copy");
+document.querySelector("#review-link").href = REVIEW_URL;
 
 let shownId = null;
 
@@ -44,6 +48,8 @@ async function tick() {
   const state = await chrome.runtime.sendMessage({ type: "get" });
   if (!state || state.error) return;
   const now = Date.now();
+  feedbackEl.hidden = state.phase !== "break";
+  reviewCopyEl.textContent = state.reviewMessage ?? "";
   if (state.phase === "break") {
     statusEl.textContent = "BREAK IN PROGRESS";
     eyebrowEl.textContent = "TIME TO RECHARGE";

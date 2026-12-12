@@ -27,6 +27,7 @@
           :host { all: initial; display: block !important; position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; max-width: none !important; max-height: none !important; z-index: 2147483647 !important; pointer-events: auto !important; margin: 0 !important; border: 0 !important; padding: 0 !important; background: transparent !important; }
           :root,.screen{--paper:#fff;--mist:#F4F6FA;--ink:#111827;--muted:#526071;--line:#DCE1EA;--accent:#2449D8;font-family:Roboto,Arial,sans-serif;color:var(--ink);background:var(--paper)}*{box-sizing:border-box}body{margin:0}.screen{min-height:100svh;display:flex;flex-direction:column;padding:clamp(20px,3vw,48px)}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:22px;gap:12px}.brand{font-size:22px;letter-spacing:-.6px}.brand span{color:var(--accent)}.status,footer{font-size:11px;letter-spacing:1.6px;color:var(--muted);font-weight:500}main{width:min(100%,1000px);margin:auto;text-align:center;padding:clamp(30px,5vh,70px) 0}.eyebrow{color:var(--accent);font-size:12px;letter-spacing:3px;font-weight:700}.countdown{font-size:clamp(84px,13vw,184px);line-height:1.12;font-weight:700;letter-spacing:-.065em;font-variant-numeric:tabular-nums;white-space:nowrap;margin:10px 0 12px}.track{width:min(100%,360px);height:5px;border-radius:3px;background:var(--line);margin:auto;overflow:hidden}.track>div{height:100%;background:var(--accent);width:14.67%}.unlock{font-size:16px;color:var(--muted);margin-top:18px}.unlock strong{color:var(--ink)}.message{margin:clamp(30px,5vh,64px) 0 34px}.message h1{font-size:clamp(24px,3vw,38px);letter-spacing:-.035em;line-height:1.2;margin:0 0 12px}.message p{font-size:clamp(15px,1.6vw,19px);color:var(--muted);line-height:1.5;margin:0}.ideas{border-top:1px solid var(--line);padding-top:24px}.ideas h2{font-size:12px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);font-weight:500;margin:0 0 20px}.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.activity{background:var(--mist);border-radius:12px;padding:20px;text-align:left;min-height:104px}.activity-head{display:flex;gap:10px;align-items:center;font-size:16px;font-weight:700}.activity svg{width:24px;height:24px;flex:none;stroke:var(--accent);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.activity p{color:var(--muted);font-size:14px;line-height:1.45;margin:12px 0 0}footer{text-align:center;margin-top:12px}.preview{display:flex;gap:12px;justify-content:center;align-items:center;padding:16px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);flex-wrap:wrap}.preview button{font:inherit;background:var(--accent);color:white;border:0;border-radius:4px;padding:8px 14px;cursor:pointer}@media(max-width:600px){.cards{grid-template-columns:1fr;gap:8px}.activity{padding:14px;min-height:auto}.activity p{margin:5px 0 0 34px}.status{font-size:9px;letter-spacing:.7px}.message{margin:28px 0}.screen{padding:20px}.countdown{font-size:clamp(76px,22vw,120px)}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
 .brand{display:flex;align-items:center;gap:10px}.brand .mark{width:28px;height:28px;display:block}.activity{pointer-events:none}
+.feedback{display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:center;margin-top:8px;font-size:12px;letter-spacing:normal;line-height:1.5}.feedback a{color:var(--accent);text-underline-offset:2px}.feedback span:empty{display:none}
           .screen { height: 100vh; overflow: auto; overscroll-behavior: contain; }
           .screen[popover] { position: fixed; inset: 0; width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; border: 0; }
           .screen::backdrop { background: transparent; pointer-events: none; }
@@ -37,6 +38,10 @@
   let allowHosts = [];
   let breakMinutes = 15;
   let breakSet = null;
+  let reviewCopy = null;
+  let reviewCopyEl = null;
+  let reviewLink = null;
+  let pressOnReview = false;
   let shownSetId = null;
   let host = null;
   let timeEl = null;
@@ -82,6 +87,18 @@
       (event.type === "wheel" || event.type === "touchmove");
     if (!coverScroll) event.preventDefault();
     event.stopImmediatePropagation();
+    if (event.isTrusted && reviewLink) {
+      const onLink = (event.type === "pointerdown" || event.type === "click") &&
+        (event.target === host || pressOnReview) &&
+        shadowRoot.elementFromPoint(event.clientX, event.clientY) === reviewLink;
+      if (event.type === "pointerdown") pressOnReview = event.button === 0 && onLink;
+      const clicked = event.type === "click" && event.button === 0 && pressOnReview && onLink;
+      const activated = event.type === "keydown" && !event.repeat &&
+        shadowRoot.activeElement === reviewLink && (event.key === "Enter" || event.key === " ");
+      if (event.type === "click") pressOnReview = false;
+      if (event.type === "keydown" && event.key === "Tab") reviewLink.focus({ preventScroll: false });
+      if (clicked || activated) void chrome.runtime.sendMessage({ type: "open-review" }).catch(() => undefined);
+    }
     if (event.type === "pointerdown" && event.isTrusted && event.target === host && pointerSink) {
       // Native light dismiss compares the popover ancestry of pointerdown and
       // pointerup before JS can cancel either event. Route the up event to a
@@ -273,7 +290,15 @@
     const main = document.createElement("main");
     main.append(timer, message, ideas);
     const footer = document.createElement("footer");
-    footer.textContent = "DEEP WORK. REAL BREAKS.";
+    footer.append(element("div", "", "DEEP WORK. REAL BREAKS."));
+    reviewCopyEl = element("span", "", reviewCopy);
+    reviewLink = element("a", "", "Rate Breaklock");
+    reviewLink.href = "https://chromewebstore.google.com/detail/mjjidmlampekflkmmdamechmpkidpngf/reviews";
+    reviewLink.target = "_blank";
+    reviewLink.rel = "noopener noreferrer";
+    const feedback = element("div", "feedback");
+    feedback.append(reviewCopyEl, reviewLink);
+    footer.append(feedback);
     screen.append(header, main, footer);
     return screen;
   }
@@ -325,6 +350,9 @@
     sloganEl = null;
     subtitleEl = null;
     cardsEl = null;
+    reviewCopyEl = null;
+    reviewLink = null;
+    pressOnReview = false;
     shownSetId = null;
     if (shadowRoot && shadowSheet) policy.detachConstructableSheet(shadowRoot, shadowSheet);
     shadowRoot = null;
@@ -421,6 +449,8 @@
         ? [data.allowHost]
         : [];
     breakSet = data.breakSet && typeof data.breakSet === "object" ? data.breakSet : null;
+    reviewCopy = typeof data.reviewMessage === "string" ? data.reviewMessage : "";
+    if (reviewCopyEl) reviewCopyEl.textContent = reviewCopy;
     if (!topFrame && phase === "off") clearFrameContext();
     render();
   }
@@ -428,7 +458,7 @@
   function sync() {
     try {
       chrome.storage.local.get(
-        ["phase", "endsAt", "breakMinutes", "allowHosts", "allowHost", "breakSet"],
+        ["phase", "endsAt", "breakMinutes", "allowHosts", "allowHost", "breakSet", "reviewMessage"],
         (data) => {
           if (chrome.runtime.lastError || !data) {
             if (phase === "break" && typeof endsAt === "number" && Date.now() >= endsAt) release();
@@ -460,7 +490,7 @@
   chrome.storage.onChanged.addListener((changes, area) => {
     if (
       area === "local" &&
-      (changes.phase || changes.endsAt || changes.breakMinutes || changes.allowHosts || changes.allowHost || changes.breakSet)
+      (changes.phase || changes.endsAt || changes.breakMinutes || changes.allowHosts || changes.allowHost || changes.breakSet || changes.reviewMessage)
     ) {
       sync();
     }

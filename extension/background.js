@@ -4,6 +4,7 @@ import { applyRotation, breakSetFor, breakSetNeedsPersist, snapshotSet } from ".
 import { planLiveInjection, resumePlan, sessionPlan } from "./guard.js";
 import { APP_ORIGINS, APP_URL, isAppUrl } from "./link.js";
 import { externalSenderAllowed, parseCommand } from "./messages.js";
+import { REVIEW_URL, reviewMessage, rotateReview } from "./reviews.js";
 
 const KEYS = ["enabled", "workMinutes", "breakMinutes", "phase", "endsAt", "stopAfterBreak", "allowHosts", "allowHost"];
 
@@ -23,7 +24,7 @@ function enqueue(task) {
 }
 
 async function read() {
-  const raw = await chrome.storage.local.get([...KEYS, "breakRotation", "breakSet", setupKey]);
+  const raw = await chrome.storage.local.get([...KEYS, "breakRotation", "breakSet", "reviewRotation", setupKey]);
   const state = normalize(raw);
   const breakRotation = raw.breakRotation && typeof raw.breakRotation === "object" ? raw.breakRotation : null;
   return {
@@ -31,6 +32,7 @@ async function read() {
     breakRotation,
     breakSet: breakSetFor(state, breakRotation, raw.breakSet),
     storedBreakSet: raw.breakSet ?? null,
+    reviewRotation: raw.reviewRotation ?? null,
     setupRequiredVersion: raw[setupKey] === installedVersion ? null : installedVersion,
   };
 }
@@ -46,6 +48,8 @@ function publish(state) {
     allowHosts: state.allowHosts,
     breakRotation: state.breakRotation ?? null,
     breakSet: state.phase === "break" ? state.breakSet ?? null : null,
+    reviewRotation: state.reviewRotation ?? null,
+    reviewMessage: reviewMessage(state.reviewRotation),
     setupRequiredVersion: state.setupRequiredVersion ?? null,
   };
 }
@@ -139,7 +143,8 @@ function notify(title, message) {
 async function commit(prev, next) {
   const breakRotation = applyRotation(prev.breakRotation, next);
   const { setupRequiredVersion, ...timer } = next;
-  const stored = { ...timer, breakRotation, breakSet: snapshotSet(breakRotation.setId) };
+  const reviewRotation = rotateReview(prev.reviewRotation, next);
+  const stored = { ...timer, breakRotation, breakSet: snapshotSet(breakRotation.setId), reviewRotation, reviewMessage: reviewMessage(reviewRotation) };
   await chrome.storage.local.set(stored);
   const motion = sessionPlan(prev.phase, stored.phase);
   if (motion === "inject") {
@@ -169,7 +174,8 @@ async function sync() {
     storedRotation.setId === rotation.setId &&
     storedRotation.breakId === rotation.breakId &&
     JSON.stringify(storedRotation.bag || []) === JSON.stringify(rotation.bag);
-  if (!same(prev, next) || !rotationSame || breakSetNeedsPersist(next, rotation, prev.storedBreakSet)) {
+  const missingReview = next.phase === "break" && prev.reviewRotation?.breakId !== next.endsAt;
+  if (!same(prev, next) || !rotationSame || missingReview || breakSetNeedsPersist(next, rotation, prev.storedBreakSet)) {
     return commit(prev, next);
   }
   await bestEffort(() => paint(next));
@@ -352,6 +358,13 @@ async function getFrameContext(sender) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "open-review" && sender.id === chrome.runtime.id && sender.frameId === 0) {
+    enqueue(async () => {
+      const state = await sync();
+      if (state.phase === "break") await chrome.tabs.create({ url: REVIEW_URL });
+    }).then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
+    return true;
+  }
   if (message?.type === "breaklock-frame-context") {
     getFrameContext(sender).then(sendResponse, () => sendResponse(null));
     return true;
