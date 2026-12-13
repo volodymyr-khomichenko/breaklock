@@ -67,9 +67,18 @@ test("native Chrome plays offscreen with the popup closed", {
   });
   await popup.reload();
   const mode = popup.getByRole("combobox", { name: "Focus reminder" });
-  await worker.evaluate(() => chrome.storage.local.set({
-    phase: "work", enabled: true, workMinutes: 2, endsAt: Date.now() + 65_000,
-  }));
+  await worker.evaluate(async () => {
+    globalThis.focusAudioResults = [];
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = async (message) => {
+      const response = await send(message);
+      if (message?.target === "focus-audio") globalThis.focusAudioResults.push({ message, response });
+      return response;
+    };
+    await chrome.storage.local.set({
+      phase: "work", enabled: true, workMinutes: 2, endsAt: Date.now() + 65_000,
+    });
+  });
   await mode.selectOption("sound");
   await popup.locator("#reminder-mode:enabled").waitFor();
   await worker.evaluate(() => chrome.storage.local.get(["reminderMode"]).then((state) => {
@@ -81,10 +90,12 @@ test("native Chrome plays offscreen with the popup closed", {
     for (let attempt = 0; attempt < 80; attempt += 1) {
       const { reminderReceipt } = await chrome.storage.local.get(["reminderReceipt"]);
       const contexts = await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] });
-      if (reminderReceipt?.endsAt === endsAt && contexts.length) {
+      const chime = globalThis.focusAudioResults.find(({ message }) => message.mode === "sound");
+      if (reminderReceipt?.endsAt === endsAt && contexts.length && chime) {
         await chrome.storage.local.set({ reminderMode: "voice" });
         return {
           receipt: reminderReceipt.minutes,
+          chime: chime.response,
           voice: await chrome.runtime.sendMessage({ target: "focus-audio", mode: "voice", minutes: 1, endsAt, expiresAt: Date.now() + 4_000 }),
         };
       }
@@ -92,5 +103,5 @@ test("native Chrome plays offscreen with the popup closed", {
     }
     throw new Error("The real Chrome alarm did not reach the offscreen document.");
   });
-  assert.deepEqual(result, { receipt: [1], voice: { played: true } });
+  assert.deepEqual(result, { receipt: [1], chime: { played: true }, voice: { played: true } });
 });
