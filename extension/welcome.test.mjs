@@ -1,6 +1,7 @@
 /* global chrome */
 import assert from "node:assert/strict";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -105,15 +106,10 @@ test("real MV3 install, pin states, Start, skip, worker restart, browser restart
   assert.ok(active.endsAt >= before + 24 * 60_000 && active.endsAt <= Date.now() + 24 * 60_000);
   console.log("The acknowledged Start created one real focus session.");
 
-  // A normal website does not get an extension messaging entry point.
-  await context.route("https://not-breaklock.test/", (route) => route.fulfill({ body: "Example", contentType: "text/plain" }));
-  const site = await context.newPage();
-  await site.goto("https://not-breaklock.test/");
-  assert.equal(await site.evaluate(() => typeof globalThis.chrome?.runtime?.sendMessage), "undefined");
-  await site.close();
-
+  console.log("Stopping the service worker while no popup is polling it.");
   await popup.goto(new URL("icons/icon32.png", worker.url()).href);
-  const cdp = await context.newCDPSession(popup);
+  const control = await context.newPage();
+  const cdp = await context.newCDPSession(control);
   try {
     await cdp.send("ServiceWorker.enable");
     await cdp.send("ServiceWorker.stopAllWorkers");
@@ -125,12 +121,15 @@ test("real MV3 install, pin states, Start, skip, worker restart, browser restart
     }
     const { targetInfos } = await cdp.send("Target.getTargets");
     assert.ok(targetInfos.every((target) => target.url !== worker.url()), "MV3 worker stopped");
+    console.log("Chrome confirmed that the service worker stopped.");
     await popup.goto(popupUrl);
     assert.equal((await stateFrom(popup)).endsAt, active.endsAt);
     assert.deepEqual(welcomePages(), []);
   } finally {
     await cdp.detach();
+    await control.close();
   }
+  console.log("The service worker resumed the existing timer without opening welcome.");
 
   const retained = {
     allowHosts: ["allowed.example"], reminderMode: "sound",
@@ -157,4 +156,24 @@ test("real MV3 install, pin states, Start, skip, worker restart, browser restart
   assert.deepEqual(await popup.evaluate(async () => (await chrome.storage.local.get(["statistics"])).statistics.days), history);
   assert.deepEqual(welcomePages(), []);
   console.log("The update retained the running timer and user data without opening welcome.");
+
+  const server = createServer((_request, response) => response.end("<!doctype html><title>Untrusted origin</title>"));
+  t.after(() => new Promise((resolve) => {
+    server.close(resolve);
+    server.closeAllConnections();
+  }));
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const site = await context.newPage();
+  await site.goto(`http://127.0.0.1:${server.address().port}/`);
+  const unauthorized = await site.evaluate((extensionId) => new Promise((resolve) => {
+    if (!globalThis.chrome?.runtime?.sendMessage) return resolve(true);
+    chrome.runtime.sendMessage(extensionId, { type: "welcome-start", version: "1.4.1" }, (result) => {
+      resolve(Boolean(chrome.runtime.lastError || result?.error));
+    });
+  }), id);
+  assert.equal(unauthorized, true);
+  await site.close();
 });
