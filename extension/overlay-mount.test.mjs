@@ -9,7 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { serveEditor } from "../tests/editor-fixture/server.mjs";
-import { REVIEW_URL } from "./reviews.js";
+import { REVIEW_URL, reviewMessage } from "./reviews.js";
 
 const extension = process.env.BREAKLOCK_EXTENSION_DIR || fileURLToPath(new URL(".", import.meta.url));
 const cover = "#breaklock-lock-host";
@@ -201,24 +201,96 @@ async function createDomFixture(context, url, frameContext) {
   };
 }
 
-test("a trusted review activation opens the protected Store route during a break", {
+async function assertReviewCopy(tab, index) {
+  const cdp = await tab.context().newCDPSession(tab);
+  try {
+    const { nodes } = await cdp.send("Accessibility.getFullAXTree");
+    assert.ok(nodes.some(({ role, name }) => role?.value === "link" && name?.value === "Rate Breaklock"));
+    assert.ok(nodes.some(({ role, name }) =>
+      role?.value === "StaticText" && name?.value === reviewMessage({ index, breakId: 1 })), `Review message ${index + 1} is rendered`);
+  } finally {
+    await cdp.detach();
+  }
+}
+
+test("all 20 review messages rotate across breaks and stay consistent across tabs and reloads", {
+  timeout: 60_000, skip: domFixture && "Requires a real MV3 worker",
+}, async (t) => {
+  const url = await serve(t, () => "<!doctype html><p>Work tab</p>");
+  const { page, load, open, start, stop } = await fixture(t, url);
+  await load();
+  for (let cycle = 0; cycle <= 20; cycle += 1) {
+    await start();
+    await page.locator(cover).waitFor();
+    await assertReviewCopy(page, cycle % 20);
+    if (cycle < 2) {
+      const second = await open();
+      await second.locator(cover).waitFor();
+      await assertReviewCopy(second, cycle);
+      await second.reload();
+      await second.locator(cover).waitFor();
+      await assertReviewCopy(second, cycle);
+      await second.close();
+    }
+    await stop();
+  }
+});
+
+test("trusted keyboard and pointer activation open the official Store reviews during a break", {
   ...testOptions, skip: domFixture && "Requires a real MV3 worker",
 }, async (t) => {
-  const url = await serve(t, () => "<!doctype html><input value='draft'>");
+  const url = await serve(t, () => "<!doctype html><input value='draft'><button>Website button</button>");
   const { page, load, start } = await fixture(t, url);
   const context = page.context();
-  await context.route(REVIEW_URL, (route) => route.fulfill({ contentType: "text/html", body: "<h1>Reviews fixture</h1>" }));
+  await page.setViewportSize({ width: 360, height: 560 });
   await load();
   await start();
   await page.locator(cover).waitFor();
-  assert.ok(context.pages().every((tab) => tab.url() !== REVIEW_URL));
-  await page.keyboard.press("Tab");
-  const opening = context.waitForEvent("page");
+  const expected = new URL(REVIEW_URL);
+  const itemRoute = expected.pathname.split("/").slice(-2).join("/");
+  const isOfficialReview = (target) => {
+    const segments = target.pathname.split("/").slice(1);
+    return target.origin === expected.origin && segments[0] === "detail" &&
+      (segments.length === 3 || (segments.length === 4 && segments[1] !== "")) &&
+      segments.slice(-2).join("/") === itemRoute;
+  };
+  async function assertOpensReviews(activate) {
+    const initialPageCount = context.pages().length;
+    const opening = context.waitForEvent("page", { timeout: 8_000 });
+    await activate();
+    const reviews = await opening;
+    await reviews.waitForURL(isOfficialReview, { waitUntil: "domcontentloaded", timeout: 12_000 });
+    await reviews.waitForFunction(() => /Breaklock/i.test(document.title), undefined, { timeout: 6_000 });
+    assert.ok(isOfficialReview(new URL(reviews.url())));
+    assert.match(await reviews.title(), /Breaklock/i);
+    assert.equal(await reviews.locator(cover).count(), 0);
+    assert.equal(context.pages().length, initialPageCount + 1);
+    assert.equal(await page.locator(cover).count(), 1);
+    t.diagnostic(`Loaded live reviews page: ${reviews.url()}`);
+    await reviews.close();
+    await page.bringToFront();
+  }
+  const initialPageCount = context.pages().length;
+  assert.ok(context.pages().every((tab) => !isOfficialReview(new URL(tab.url()))));
   await page.keyboard.press("Enter");
-  const reviews = await opening;
-  await reviews.waitForURL(REVIEW_URL);
-  await reviews.getByRole("heading", { name: "Reviews fixture" }).waitFor();
-  assert.equal(await reviews.locator(cover).count(), 0);
+  await page.keyboard.press("Alt+Shift+R");
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "breaklock-lock-host");
+  assert.equal(context.pages().length, initialPageCount);
+  await assertOpensReviews(() => page.keyboard.press("Enter"));
+
+  const cdp = await context.newCDPSession(page);
+  try {
+    const { nodes } = await cdp.send("Accessibility.getFullAXTree");
+    const link = nodes.find(({ role, name }) => role?.value === "link" && name?.value === "Rate Breaklock");
+    assert.ok(link?.backendDOMNodeId);
+    const { model: { border } } = await cdp.send("DOM.getBoxModel", { backendNodeId: link.backendDOMNodeId });
+    // At 360 × 560 the focused footer link must be scrolled into the viewport.
+    assert.ok(border[0] >= 0 && border[1] >= 0 && border[2] <= 360 && border[5] <= 560);
+    await assertOpensReviews(() => page.mouse.click((border[0] + border[4]) / 2, (border[1] + border[5]) / 2));
+  } finally {
+    await cdp.detach();
+  }
   assert.equal(await page.locator("input").inputValue(), "draft");
 });
 
@@ -328,6 +400,7 @@ test("nested modal and light-dismiss popover forms keep their data, focus and li
   await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
   await page.keyboard.press("Escape");
   await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
   await page.keyboard.type("x");
   assert.deepEqual(await snapshot(), baseline);
   await stop();

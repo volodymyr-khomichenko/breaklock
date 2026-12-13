@@ -54,7 +54,7 @@ function enqueue(task) {
 }
 
 async function read() {
-  const raw = await chrome.storage.local.get([...KEYS, "breakRotation", "breakSet", "reviewRotation", setupKey]);
+  const raw = await chrome.storage.local.get([...KEYS, "breakRotation", "breakSet", "reviewRotation", "reviewMessage", setupKey]);
   const state = normalize(raw);
   const breakRotation = raw.breakRotation && typeof raw.breakRotation === "object" ? raw.breakRotation : null;
   return {
@@ -63,6 +63,7 @@ async function read() {
     breakSet: breakSetFor(state, breakRotation, raw.breakSet),
     storedBreakSet: raw.breakSet ?? null,
     reviewRotation: raw.reviewRotation ?? null,
+    storedReviewMessage: raw.reviewMessage ?? null,
     setupRequiredVersion: raw[setupKey] === installedVersion ? null : installedVersion,
   };
 }
@@ -217,7 +218,8 @@ async function sync() {
     storedRotation.setId === rotation.setId &&
     storedRotation.breakId === rotation.breakId &&
     JSON.stringify(storedRotation.bag || []) === JSON.stringify(rotation.bag);
-  const missingReview = next.phase === "break" && prev.reviewRotation?.breakId !== next.endsAt;
+  const missingReview = next.phase === "break" &&
+    (prev.reviewRotation?.breakId !== next.endsAt || prev.storedReviewMessage !== reviewMessage(prev.reviewRotation));
   if (!same(prev, next) || !rotationSame || missingReview || breakSetNeedsPersist(next, rotation, prev.storedBreakSet)) {
     return commit(prev, next, { now, complete: true });
   }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { REVIEW_URL } from "./reviews.js";
+import { REVIEW_URL, reviewMessage } from "./reviews.js";
 import { isProtectedBrowserPage } from "./guard.js";
 
 const tabs = [
@@ -52,6 +52,20 @@ test("only the extension's top-frame review action can open the protected Store 
   await request({ type: "open-review", url: "https://example.com" }, false, sender);
   assert.deepEqual(opened, [REVIEW_URL]);
   assert.equal(isProtectedBrowserPage(REVIEW_URL), true);
+});
+
+test("the worker fills in review copy for a break started before the message list was available", async (t) => {
+  const endsAt = Date.now() + 120_000;
+  const rotation = { index: 0, breakId: endsAt };
+  const { request, start, state } = workerFixture(t, {
+    enabled: true, phase: "break", endsAt, reviewRotation: rotation, reviewMessage: null,
+  });
+  await start();
+  const current = await request({ type: "get" });
+  assert.deepEqual(current.reviewRotation, rotation);
+  assert.equal(current.reviewMessage, reviewMessage(rotation));
+  assert.ok(state.reviewMessage);
+  assert.equal(state.reviewMessage, current.reviewMessage);
 });
 
 function workerFixture(t, state = {}) {

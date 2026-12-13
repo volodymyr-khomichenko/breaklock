@@ -94,9 +94,13 @@
       if (event.type === "pointerdown") pressOnReview = event.button === 0 && onLink;
       const clicked = event.type === "click" && event.button === 0 && pressOnReview && onLink;
       const activated = event.type === "keydown" && !event.repeat &&
-        shadowRoot.activeElement === reviewLink && (event.key === "Enter" || event.key === " ");
+        shadowRoot.activeElement === reviewLink && event.key === "Enter" &&
+        !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
       if (event.type === "click") pressOnReview = false;
-      if (event.type === "keydown" && event.key === "Tab") reviewLink.focus({ preventScroll: false });
+      // Keep website focus in place. Moving it can trigger site-owned blur handlers.
+      const focus = document.activeElement;
+      if (event.type === "keydown" && event.key === "Tab" &&
+          (focus === document.body || focus === document.documentElement || focus === host)) reviewLink.focus();
       if (clicked || activated) void chrome.runtime.sendMessage({ type: "open-review" }).catch(() => undefined);
     }
     if (event.type === "pointerdown" && event.isTrusted && event.target === host && pointerSink) {
