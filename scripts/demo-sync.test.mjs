@@ -124,6 +124,9 @@ test("demo records observed timer activity and rotates the break, activities, an
   await page.waitForFunction(() => document.querySelector(".time").textContent.startsWith("00:"));
   await page.clock.setSystemTime(started.endsAt + 10);
   await page.getByText("Demo break. Other websites remain available.").waitFor();
+  const readStats = () => page.evaluate(() => JSON.parse(localStorage.getItem("breaklock-demo-statistics")));
+  const [completedFocus] = Object.values((await readStats()).days);
+  assert.equal(completedFocus.focusMs, 60_000);
   const first = await page.locator(".message h1").innerText();
   const rate = page.getByRole("link", { name: "Rate Breaklock" });
   const review = page.locator(".feedback span");
@@ -160,8 +163,10 @@ test("demo records observed timer activity and rotates the break, activities, an
   await openStatistics.click();
   const today = page.locator(".daily section").first();
   assert.equal(await today.getByText("1", { exact: true }).count(), 2);
-  const [day] = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("breaklock-demo-statistics")).days));
-  assert.equal(day.focusMs, 60_000);
+  const { days, cursor } = await readStats();
+  const [day] = Object.values(days);
+  assert.ok(day.focusMs >= completedFocus.focusMs &&
+    day.focusMs <= completedFocus.focusMs + cursor.at - rest.endsAt, JSON.stringify({ day, cursor }));
   assert.ok(day.breakMs >= 59_000 && day.breakMs <= 60_000, JSON.stringify(day));
   assert.equal(await today.getByText(day.breakMs < 60_000 ? "<1 min" : "1 min", { exact: true }).count(),
     day.breakMs < 60_000 ? 1 : 2);
