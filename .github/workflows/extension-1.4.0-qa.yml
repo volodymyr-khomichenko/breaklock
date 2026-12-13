@@ -32,10 +32,7 @@ jobs:
           unzip -tq "$RUNNER_TEMP/breaklock/breaklock-1.4.0-cws.zip"
           unzip -q "$RUNNER_TEMP/breaklock/breaklock-1.4.0-cws.zip" -d "$RUNNER_TEMP/breaklock/extension"
           printf 'BREAKLOCK_EXTENSION_DIR=%s\n' "$RUNNER_TEMP/breaklock/extension" >> "$GITHUB_ENV"
-      - name: Verify real Chrome installation and onboarding
-        run: BREAKLOCK_NATIVE_WELCOME=1 xvfb-run -a node --test --test-isolation=none extension/welcome.test.mjs
       - name: Test the unpacked candidate in real MV3 mode
-        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         run: |
           tests=()
           for file in extension/*.test.mjs; do
@@ -43,9 +40,14 @@ jobs:
           done
           BREAKLOCK_REAL_EDITORS=1 BREAKLOCK_NATIVE_REMINDERS=1 node --test --test-isolation=none "${tests[@]}"
       - name: Build and exercise the web demo
+        if: ${{ !cancelled() }}
         run: |
           npm run build
           BREAKLOCK_REAL_DEMO_REVIEW=1 node --test --test-isolation=none scripts/demo-sync.test.mjs scripts/extend-focus.test.mjs scripts/onboarding-demo.test.mjs scripts/web-release.test.mjs
       - name: Check the live Store review URL
+        if: ${{ !cancelled() }}
         run: |
           curl --location --silent --show-error --max-time 15 --output /dev/null --write-out 'Store reviews HTTP %{http_code}\n' 'https://chromewebstore.google.com/detail/mjjidmlampekflkmmdamechmpkidpngf/reviews'
+      - name: Verify real Chrome installation and onboarding
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        run: BREAKLOCK_NATIVE_WELCOME=1 timeout --kill-after=10s 100s xvfb-run -a node --test --test-isolation=none extension/welcome.test.mjs

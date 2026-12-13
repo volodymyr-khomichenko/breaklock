@@ -162,7 +162,7 @@ test("real MV3 first install, Skip, pin states, Start, and service worker restar
 
 test("real Chrome update preserves the active timer and existing data without opening welcome", nativeOptions, async (t) => {
   const fixture = await profileFixture(t);
-  let worker = await fixture.launch();
+  const worker = await fixture.launch();
   const id = new URL(worker.url()).hostname;
   await (await fixture.firstWelcome()).close();
   const retained = {
@@ -178,15 +178,15 @@ test("real Chrome update preserves the active timer and existing data without op
     welcomeOpened: false, statistics: { days, cursor: null },
   }), { data: retained, days: history, deadline: endsAt }), "saving the existing installation");
   console.log("Saved an existing work session and user data before updating.");
-  await fixture.close();
-  console.log("Closed Chrome before changing the disposable extension version.");
   const manifestFile = join(fixture.ext, "manifest.json");
   const manifest = JSON.parse(await readFile(manifestFile, "utf8"));
   await writeFile(manifestFile, JSON.stringify({ ...manifest, version: "1.4.1" }));
-  worker = await fixture.launch();
-  console.log("Relaunched Chrome with the updated extension.");
+  const reloader = await fixture.openPopup();
+  const updatedWorker = fixture.context.waitForEvent("serviceworker", { timeout: 8_000 });
+  await reloader.evaluate(() => setTimeout(() => chrome.runtime.reload(), 100));
+  assert.equal(new URL((await updatedWorker).url()).hostname, id);
+  console.log("Chrome reloaded the unpacked extension after the version change.");
   const popup = await fixture.openPopup();
-  assert.equal(new URL(worker.url()).hostname, id);
   const upgraded = await stateFrom(popup);
   assert.equal(await popup.evaluate(() => chrome.runtime.getManifest().version), "1.4.1");
   assert.equal(upgraded.endsAt, endsAt);
