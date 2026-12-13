@@ -1,15 +1,15 @@
 /* global chrome */
-import { catchUp, disable, enable, normalize, setHosts, setMinutes } from "./cycle.js";
+import { catchUp, disable, enable, extendFocus, normalize, setHosts, setMinutes } from "./cycle.js";
 import { applyRotation, breakSetFor, breakSetNeedsPersist, snapshotSet } from "./break-sets.js";
 import { planLiveInjection, resumePlan, sessionPlan } from "./guard.js";
 import { APP_ORIGINS, APP_URL, isAppUrl } from "./link.js";
 import { externalSenderAllowed, parseCommand } from "./messages.js";
 import { REVIEW_URL, reviewMessage, rotateReview } from "./reviews.js";
 import { presetValues, readPresets } from "./presets.js";
-import { authorizeReminder, claimReminder, isReminderAlarm, playReminder, reminderMode, scheduleReminders } from "./reminders.js";
+import { authorizeReminder, claimReminder, extendedReminderReceipt, isReminderAlarm, playReminder, reminderMode, scheduleReminders } from "./reminders.js";
 import { observeStatistics } from "./statistics.js";
 
-const KEYS = ["enabled", "workMinutes", "breakMinutes", "phase", "endsAt", "stopAfterBreak", "allowHosts", "allowHost"];
+const KEYS = ["enabled", "workMinutes", "breakMinutes", "phase", "endsAt", "focusExtended", "stopAfterBreak", "allowHosts", "allowHost"];
 
 const installedVersion = chrome.runtime.getManifest().version;
 const setupKey = "setupAcknowledgedVersion";
@@ -75,6 +75,7 @@ function publish(state) {
     breakMinutes: state.breakMinutes,
     phase: state.phase,
     endsAt: state.endsAt,
+    focusExtended: state.focusExtended,
     stopAfterBreak: state.stopAfterBreak,
     allowHosts: state.allowHosts,
     breakRotation: state.breakRotation ?? null,
@@ -92,6 +93,7 @@ function same(a, b) {
     a.breakMinutes === b.breakMinutes &&
     a.phase === b.phase &&
     a.endsAt === b.endsAt &&
+    a.focusExtended === b.focusExtended &&
     a.stopAfterBreak === b.stopAfterBreak &&
     a.allowHosts.join() === b.allowHosts.join()
   );
@@ -171,11 +173,12 @@ function notify(title, message) {
   });
 }
 
-async function commit(prev, next, { now = Date.now(), complete = false } = {}) {
+async function commit(prev, next, { now = Date.now(), complete = false, reminderReceipt } = {}) {
   const breakRotation = applyRotation(prev.breakRotation, next);
   const { setupRequiredVersion, ...timer } = next;
   const reviewRotation = rotateReview(prev.reviewRotation, next);
   const stored = { ...timer, breakRotation, breakSet: snapshotSet(breakRotation.setId), reviewRotation, reviewMessage: reviewMessage(reviewRotation) };
+  if (reminderReceipt) stored.reminderReceipt = reminderReceipt;
   let recorded;
   await bestEffort(async () => { recorded = await statisticsUpdate(prev, next, now, { complete }); });
   try {
@@ -418,6 +421,13 @@ function onCommand(message, sender, sendResponse, external = false) {
       const next = enable(current, Date.now());
       sendResponse(same(current, next) ? current : await commit(current, next));
       return;
+    }
+    if (command.type === "extend-focus") {
+      const now = Date.now();
+      const next = popup || external ? extendFocus(current, now, command.endsAt) : current;
+      if (next === current) return sendResponse({ ...current, rejected: true });
+      const reminderReceipt = await extendedReminderReceipt(current.endsAt, next.endsAt);
+      return sendResponse(await commit(current, next, { now, reminderReceipt }));
     }
     if (command.type === "disable") {
       const next = disable(current, Date.now(), command.takeBreak === true);

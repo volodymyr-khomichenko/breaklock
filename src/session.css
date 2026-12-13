@@ -7,3 +7,4 @@
 .session-root .choice .primary,.session-root .choice .secondary{width:auto;flex:1}
 .session-root .ask{margin:0;text-align:center;font-size:14px}
 .session-root button:disabled{opacity:.55;cursor:default}
+.session-root .extend-focus.secondary{width:auto;height:auto;min-height:28px;padding:2px 8px;margin-inline-start:6px;font-size:12px}

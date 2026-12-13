@@ -73,7 +73,7 @@ test("offscreen audio requires a current claim and is rejected after Stop or a m
   const endsAt = due + 60_000;
   const state = {
     enabled: true, phase: "work", workMinutes: 2, endsAt, reminderMode: "voice",
-    reminderReceipt: { endsAt, minutes: [1] },
+    reminderReceipt: { endsAt, minutes: [1], authorized: [] },
   };
   const { chrome, request, start } = workerFixture(t, state);
   await start();
@@ -83,8 +83,10 @@ test("offscreen audio requires a current claim and is rejected after Stop or a m
   assert.equal(await authorize(cue, { ...sender, url: chrome.runtime.getURL("popup.html") }), false);
   assert.equal(await authorize(cue, { ...sender, id: "another-extension" }), false);
   assert.equal(await authorize(cue), true);
+  assert.equal(await authorize(cue), false);
+  state.reminderReceipt.authorized = [];
   assert.equal(await authorize({ ...cue, expiresAt: due }), false);
-  state.reminderReceipt = { endsAt, minutes: [] };
+  state.reminderReceipt = { endsAt, minutes: [], authorized: [] };
   assert.equal(await authorize(cue), false);
   state.reminderReceipt.minutes.push(1);
   state.reminderMode = "off";
@@ -94,16 +96,57 @@ test("offscreen audio requires a current claim and is rejected after Stop or a m
   assert.equal(await authorize(cue), false);
 });
 
+test("concurrent popup and companion extensions share one persisted deadline and preserve settings", async (t) => {
+  const endsAt = Date.now() + 120_001;
+  const preset = { id: "saved", name: "Saved", workMinutes: 42, breakMinutes: 13 };
+  const { chrome, request, state, start, alarms, badges } = workerFixture(t, {
+    enabled: true, phase: "work", workMinutes: 42, breakMinutes: 13, endsAt, presets: [preset],
+    reminderMode: "voice", reminderReceipt: { endsAt, minutes: [3], authorized: [3] },
+  });
+  await start();
+  const popup = { id: chrome.runtime.id, url: chrome.runtime.getURL("popup.html") };
+  const companion = { url: "https://breaklock-two.vercel.app/?app=1" };
+  const command = { type: "extend-focus", endsAt, minutes: 50 };
+  assert.equal((await request(command, true, { url: "https://example.com/" })).error, "rejected");
+  assert.equal((await request(command, false, { id: chrome.runtime.id, url: "https://example.com/" })).rejected, true);
+  const results = await Promise.all([request(command, false, popup), request(command, true, companion)]);
+  assert.equal(results.filter((result) => !result.rejected).length, 1);
+  assert.equal(state.endsAt, endsAt + 300_000);
+  assert.equal(state.focusExtended, true);
+  assert.equal(state.workMinutes, 42);
+  assert.equal(state.breakMinutes, 13);
+  assert.deepEqual(state.presets, [preset]);
+  assert.equal(alarms.get("phase").scheduledTime, state.endsAt);
+  assert.equal(alarms.get("focus-reminder-1").scheduledTime, state.endsAt - 60_000);
+  assert.equal(alarms.has("focus-reminder-3"), false);
+  assert.deepEqual(state.reminderReceipt, { endsAt: state.endsAt, minutes: [3], authorized: [3] });
+  assert.ok(Number(badges.at(-1)) >= 7);
+  await start();
+  assert.equal((await request({ type: "get" })).endsAt, state.endsAt);
+  assert.equal((await request({ type: "extend-focus", endsAt: state.endsAt }, false, popup)).rejected, true);
+});
+
 function workerFixture(t, state = {}) {
   const injections = [];
   const releases = [];
   const events = {};
+  const alarms = new Map();
+  const badges = [];
   const event = (name) => ({ addListener(callback) { events[name] = callback; } });
   const fail = async () => { throw new Error("Browser API unavailable"); };
   const chrome = {
-    action: { setBadgeText: fail },
+    action: {
+      setBadgeText: async ({ text }) => { badges.push(text); },
+      setBadgeBackgroundColor: async () => {},
+      setTitle: async () => {},
+    },
     notifications: { create: fail, clear: fail },
-    alarms: { onAlarm: event("alarm"), get: async () => null, create: async () => {} },
+    alarms: {
+      onAlarm: event("alarm"),
+      get: async (name) => alarms.get(name),
+      create: async (name, { when }) => alarms.set(name, { name, scheduledTime: when }),
+      clear: async (name) => alarms.delete(name),
+    },
     storage: { local: {
       get: async (keys) => Object.fromEntries(keys.map((key) => [key, state[key]])),
       set: async (updates) => Object.assign(state, updates),
@@ -131,7 +174,7 @@ function workerFixture(t, state = {}) {
   t.after(() => { delete globalThis.chrome; });
 
   return {
-    state, injections, releases, events, chrome,
+    state, injections, releases, events, chrome, alarms, badges,
     async start(version = "1.3.19") {
       chrome.runtime.getManifest = () => ({ version });
       await import(`./background.js?worker=${++workerInstance}`);
@@ -143,7 +186,8 @@ function workerFixture(t, state = {}) {
 }
 
 test("a break still injects and unlocks when badge and notification APIs fail", async (t) => {
-  const { injections, releases, events, start } = workerFixture(t);
+  const { chrome, injections, releases, events, start } = workerFixture(t);
+  chrome.action.setBadgeText = async () => { throw new Error("Badge API unavailable"); };
   await start();
   const get = () => new Promise((resolve) => events.message({ type: "get" }, {}, resolve));
   await get(); // Wait for the service worker's startup sync.

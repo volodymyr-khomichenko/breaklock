@@ -10,6 +10,7 @@ export const { normalizeHost, hostAllowed } = globalThis.__BREAKLOCK_POLICY__;
  *   breakMinutes: number,
  *   phase: Phase,
  *   endsAt: number | null,
+ *   focusExtended: boolean,
  *   stopAfterBreak: boolean,
  *   allowHosts: string[]
  * }} PhaseState
@@ -19,6 +20,7 @@ export const LIMITS = {
   work: [1, 180],
   break: [1, 120],
 };
+export const FOCUS_EXTENSION_MINUTES = 5;
 
 /**
  * @param {"work" | "break"} kind
@@ -76,6 +78,7 @@ export function normalize(raw) {
       breakMinutes,
       phase: "off",
       endsAt: null,
+      focusExtended: false,
       stopAfterBreak: false,
       allowHosts,
     };
@@ -86,6 +89,7 @@ export function normalize(raw) {
     breakMinutes,
     phase,
     endsAt,
+    focusExtended: phase === "work" && src.focusExtended === true,
     stopAfterBreak: phase === "break" && src.stopAfterBreak === true,
     allowHosts,
   };
@@ -122,19 +126,19 @@ export function catchUp(state, now) {
     return false;
   };
 
-  const off = { ...state, enabled: false, phase: "off", endsAt: null, stopAfterBreak: false };
+  const off = { ...state, enabled: false, phase: "off", endsAt: null, focusExtended: false, stopAfterBreak: false };
   if (finish()) return off;
   if (stopAfter) {
     if (now >= endsAt && finish()) return off;
-    return { ...state, phase, endsAt, stopAfterBreak: phase === "break" };
+    return { ...state, phase, endsAt, focusExtended: false, stopAfterBreak: phase === "break" };
   }
-  if (now < endsAt) return { ...state, phase, endsAt, stopAfterBreak: false };
+  if (now < endsAt) return { ...state, phase, endsAt, focusExtended: false, stopAfterBreak: false };
 
   const cycle = work + rest;
   endsAt += Math.floor((now - endsAt) / cycle) * cycle;
   if (now >= endsAt) finish();
   if (endsAt != null && now >= endsAt) finish();
-  return { ...state, phase, endsAt, stopAfterBreak: false };
+  return { ...state, phase, endsAt, focusExtended: false, stopAfterBreak: false };
 }
 
 /**
@@ -149,8 +153,16 @@ export function enable(state, now) {
     enabled: true,
     phase: "work",
     endsAt: now + state.workMinutes * 60000,
+    focusExtended: false,
     stopAfterBreak: false,
   };
+}
+
+/** @param {PhaseState} state @param {number} now @param {number} expectedDeadline */
+export function extendFocus(state, now, expectedDeadline) {
+  if (!state.enabled || state.phase !== "work" || state.focusExtended || state.endsAt == null ||
+      state.endsAt !== expectedDeadline || now >= state.endsAt) return state;
+  return { ...state, endsAt: state.endsAt + FOCUS_EXTENSION_MINUTES * 60_000, focusExtended: true };
 }
 
 /**
@@ -166,10 +178,11 @@ export function disable(state, now = Date.now(), takeBreak = false) {
       ...state,
       phase: "break",
       endsAt: now + state.breakMinutes * 60000,
+      focusExtended: false,
       stopAfterBreak: true,
     };
   }
-  return { ...state, enabled: false, phase: "off", endsAt: null, stopAfterBreak: false };
+  return { ...state, enabled: false, phase: "off", endsAt: null, focusExtended: false, stopAfterBreak: false };
 }
 
 /**

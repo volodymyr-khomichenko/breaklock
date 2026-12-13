@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
-import { claimReminder, scheduleReminders } from "./reminders.js";
+import { authorizeReminder, claimReminder, extendedReminderReceipt, scheduleReminders } from "./reminders.js";
 
 test("focus alarms are opt-in, bounded to reached thresholds and claimed once across restarts", async (t) => {
   const saved = {};
@@ -53,6 +53,44 @@ test("focus alarms are opt-in, bounded to reached thresholds and claimed once ac
 });
 
 const nativeOptions = { skip: process.env.BREAKLOCK_NATIVE_REMINDERS !== "1", timeout: 60_000 };
+
+test("extension invalidates old alarms and pending playback but carries forward authorized cues", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 120_000 });
+  const saved = { phase: "work", enabled: true, workMinutes: 5, endsAt: 300_000, reminderMode: "voice" };
+  const alarms = new Map();
+  globalThis.chrome = {
+    storage: { local: { get: async () => saved, set: async (value) => Object.assign(saved, value) } },
+    alarms: {
+      get: async (name) => alarms.get(name),
+      create: async (name, { when }) => alarms.set(name, { name, scheduledTime: when }),
+      clear: async (name) => alarms.delete(name),
+    },
+  };
+  t.after(() => { delete globalThis.chrome; });
+  const three = { name: "focus-reminder-3", scheduledTime: 120_000 };
+  const one = { name: "focus-reminder-1", scheduledTime: 240_000 };
+  const played = await claimReminder(saved, three);
+  assert.equal(await authorizeReminder(played), true);
+  t.mock.timers.setTime(240_000);
+  const pending = await claimReminder(saved, one);
+  assert.ok(pending);
+  const reminderReceipt = await extendedReminderReceipt(saved.endsAt, 600_000);
+  Object.assign(saved, { endsAt: 600_000, focusExtended: true, reminderReceipt, reminderMode: "sound" });
+  assert.equal(await authorizeReminder(pending), false);
+  assert.equal(await claimReminder(saved, one), null);
+  await scheduleReminders(saved);
+  assert.deepEqual([...alarms.values()], [{ name: one.name, scheduledTime: 540_000 }]);
+  t.mock.timers.setTime(540_000);
+  const replacement = await claimReminder(saved, alarms.get(one.name));
+  assert.equal(replacement.mode, "sound");
+  assert.equal(await authorizeReminder(replacement), true);
+  assert.equal(await authorizeReminder(replacement), false);
+
+  Object.assign(saved, { endsAt: 840_000, workMinutes: 1, reminderReceipt: null });
+  await scheduleReminders(saved);
+  assert.deepEqual([...alarms.entries()].sort().map(([name, alarm]) => [name, alarm.scheduledTime]),
+    [[one.name, 780_000], [three.name, 660_000]]);
+});
 
 async function audioBrowser(t) {
   const profile = await mkdtemp(join(tmpdir(), "breaklock-audio-"));
@@ -140,7 +178,7 @@ test("native Chrome plays both voice cues and the chime with the popup closed", 
       receipt: (await chrome.storage.local.get(["reminderReceipt"])).reminderReceipt,
       contextCount: (await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] })).length,
     }));
-    assert.deepEqual(result, { receipt: { endsAt, minutes: [minutes] }, contextCount: 1 });
+    assert.deepEqual(result, { receipt: { endsAt, minutes: [minutes], authorized: [minutes] }, contextCount: 1 });
   }
   assert.equal(await worker.evaluate(() => globalThis.focusAudioResults.length), 3);
 });
@@ -177,4 +215,77 @@ test("native Chrome stays silent by default, after Stop, and after restarting pa
     alarm: await chrome.alarms.get("focus-reminder-1"),
   }));
   assert.deepEqual(afterRestart, { receipt: undefined, contexts: [], alarm: undefined });
+});
+
+test("native Chrome extends once, moves reminders and the break, and persists the deadline across restarts", nativeOptions, async (t) => {
+  const launch = await audioBrowser(t);
+  const { context, worker, openPopup } = await launch();
+  await watchPlayback(worker);
+  const popup = await openPopup();
+  const button = popup.getByRole("button", { name: "+5 min", exact: true });
+  assert.equal(await button.isVisible(), false);
+
+  const original = await prepareCue(worker, popup, "voice", 3);
+  await button.click();
+  await button.waitFor({ state: "hidden" });
+  const extended = original.endsAt + 300_000;
+  const duplicate = await popup.evaluate((endsAt) => chrome.runtime.sendMessage({ type: "extend-focus", endsAt }), extended);
+  assert.equal(duplicate.rejected, true);
+  assert.equal(duplicate.endsAt, extended);
+  assert.deepEqual(await worker.evaluate(async () => {
+    const phaseAlarm = await chrome.alarms.get("phase");
+    const three = await chrome.alarms.get("focus-reminder-3");
+    const one = await chrome.alarms.get("focus-reminder-1");
+    const badge = await chrome.action.getBadgeText({});
+    const expectedBadge = String(Math.ceil((phaseAlarm.scheduledTime - Date.now()) / 60_000));
+    return { phase: phaseAlarm.scheduledTime, three: three.scheduledTime, one: one.scheduledTime, badgeMatches: badge === expectedBadge };
+  }), { phase: extended, three: extended - 180_000, one: extended - 60_000, badgeMatches: true });
+  await delay(original.due - Date.now() + 250);
+  assert.deepEqual(await worker.evaluate(() => globalThis.focusAudioResults), []);
+  await popup.close();
+
+  const blank = await context.newPage();
+  const cdp = await context.newCDPSession(blank);
+  try {
+    await cdp.send("ServiceWorker.enable");
+    await cdp.send("ServiceWorker.stopAllWorkers");
+    const deadline = Date.now() + 5_000;
+    let running = true;
+    while (running && Date.now() < deadline) {
+      const { targetInfos } = await cdp.send("Target.getTargets");
+      running = targetInfos.some(({ type, url }) => type === "service_worker" && url === worker.url());
+      if (running) await delay(50);
+    }
+    assert.equal(running, false);
+    const reopened = await openPopup();
+    assert.equal((await reopened.evaluate(() => chrome.runtime.sendMessage({ type: "get" }))).endsAt, extended);
+    assert.equal(await reopened.getByRole("button", { name: "+5 min", exact: true }).isVisible(), false);
+    await reopened.close();
+  } finally {
+    await cdp.detach();
+  }
+
+  await context.close();
+  const restarted = await launch();
+  const restored = await restarted.openPopup();
+  const restoredState = await restored.evaluate(() => chrome.runtime.sendMessage({ type: "get" }));
+  assert.equal(restoredState.endsAt, extended);
+  assert.equal(restoredState.focusExtended, true);
+  assert.equal(await restored.getByRole("button", { name: "+5 min", exact: true }).isVisible(), false);
+  const shortEnd = await restarted.worker.evaluate(async () => {
+    const endsAt = Date.now() + 2_500;
+    await chrome.storage.local.set({ phase: "work", endsAt, focusExtended: false, workMinutes: 1 });
+    return endsAt;
+  });
+  const sound = restored.getByRole("combobox", { name: "Focus reminder" });
+  await sound.selectOption("sound");
+  await restored.locator("#reminder-mode:enabled").waitFor();
+  await restored.getByRole("button", { name: "+5 min", exact: true }).click();
+  await delay(shortEnd - Date.now() + 250);
+  const active = await restored.evaluate(() => chrome.runtime.sendMessage({ type: "get" }));
+  assert.equal(active.phase, "work");
+  assert.equal(active.endsAt, shortEnd + 300_000);
+  assert.equal(active.workMinutes, 1);
+  assert.equal(await restarted.worker.evaluate(async () => (await chrome.alarms.get("focus-reminder-3")).scheduledTime),
+    active.endsAt - 180_000);
 });

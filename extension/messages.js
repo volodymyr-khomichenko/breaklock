@@ -1,4 +1,4 @@
-const COMMANDS = new Set(["get", "enable", "disable", "settings", "acknowledge-setup", "open-app"]);
+const COMMANDS = new Set(["get", "enable", "disable", "extend-focus", "settings", "acknowledge-setup", "open-app"]);
 
 function isPlain(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -35,7 +35,7 @@ export function externalSenderAllowed(sender, patterns, ownId) {
 
 /**
  * Accept only the timer commands the popup and the website send.
- * @returns {{ type: string, takeBreak?: boolean, version?: string, workMinutes?: number, breakMinutes?: number, allowHosts?: string[] } | null}
+ * @returns {{ type: string, endsAt?: number, takeBreak?: boolean, version?: string, workMinutes?: number, breakMinutes?: number, allowHosts?: string[] } | null}
  */
 export function parseCommand(message) {
   if (!isPlain(message) || !COMMANDS.has(message.type)) return null;
@@ -45,6 +45,9 @@ export function parseCommand(message) {
   if (message.type === "disable") {
     if ("takeBreak" in message && typeof message.takeBreak !== "boolean") return null;
     return { type: "disable", takeBreak: message.takeBreak === true };
+  }
+  if (message.type === "extend-focus") {
+    return Number.isSafeInteger(message.endsAt) ? { type: message.type, endsAt: message.endsAt } : null;
   }
   if (message.type === "settings") {
     const { workMinutes, breakMinutes, allowHosts } = message;

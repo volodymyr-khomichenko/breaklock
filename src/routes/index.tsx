@@ -4,6 +4,8 @@ import {
   catchUp,
   disable,
   enable,
+  extendFocus,
+  FOCUS_EXTENSION_MINUTES,
   formatRemaining,
   hostAllowed,
   MAX_HOSTS,
@@ -99,9 +101,11 @@ function Timer({ companion }: { companion: boolean }) {
   const [setupRequiredVersion, setSetupRequiredVersion] = useState<string | null>(null);
   const [link, setLink] = useState<"unknown" | "on" | "off" | "lost">("unknown");
   const [starting, setStarting] = useState(false);
+  const [extending, setExtending] = useState(false);
   const [startFailed, setStartFailed] = useState(false);
   const startInFlight = useRef(false);
-  const startAttempt = useRef(0);
+  const extendInFlight = useRef(false);
+  const timerAction = useRef(0);
   const canStart = link === "on" || (link === "off" && !companion);
   const cueRef = useRef("");
   const restRef = useRef("");
@@ -204,12 +208,12 @@ function Timer({ companion }: { companion: boolean }) {
       });
     }, 250);
     const poll = window.setInterval(() => {
-      if (checking || startInFlight.current) return;
+      if (checking || startInFlight.current || extendInFlight.current) return;
       checking = true;
-      const startedBeforePoll = startAttempt.current;
+      const actionBeforePoll = timerAction.current;
       void sendToExtension({ type: "get" }).then((remote) => {
         checking = false;
-        if (gone || startedBeforePoll !== startAttempt.current) return;
+        if (gone || actionBeforePoll !== timerAction.current) return;
         if (remote) {
           linkedRef.current = true;
           setLink("on");
@@ -292,7 +296,7 @@ function Timer({ companion }: { companion: boolean }) {
     if (state.phase !== "off" || !canStart || startInFlight.current) return;
     if (link === "on") {
       if (setupRequiredVersion) return;
-      startAttempt.current += 1;
+      timerAction.current += 1;
       startInFlight.current = true;
       setStarting(true);
       setStartFailed(false);
@@ -312,6 +316,28 @@ function Timer({ companion }: { companion: boolean }) {
       if (base.phase !== "off") return base;
       const next = enable(base, t);
       remember(next, "");
+      return next;
+    });
+  }
+
+  function extend() {
+    if (state.phase !== "work" || state.focusExtended || state.endsAt == null || extendInFlight.current) return;
+    const endsAt = state.endsAt;
+    if (linkedRef.current) {
+      if (link !== "on") return;
+      timerAction.current += 1;
+      extendInFlight.current = true;
+      setExtending(true);
+      void sendToExtension({ type: "extend-focus", endsAt }).then((remote) => {
+        extendInFlight.current = false;
+        setExtending(false);
+        if (remote) showRemote(remote);
+      });
+      return;
+    }
+    setState((prev) => {
+      const next = extendFocus(prev, Date.now(), endsAt);
+      if (next !== prev) remember(next, cueRef.current);
       return next;
     });
   }
@@ -361,7 +387,10 @@ function Timer({ companion }: { companion: boolean }) {
   const progress =
     !running || state.endsAt == null || now === 0
       ? 0
-      : progressPercent(locked ? state.breakMinutes : state.workMinutes, state.endsAt, now);
+      : progressPercent(
+          locked ? state.breakMinutes : state.workMinutes + (state.focusExtended ? FOCUS_EXTENSION_MINUTES : 0),
+          state.endsAt, now,
+        );
 
   if (locked && !allowed && state.endsAt != null && now > 0) {
     return <BreakScreen set={breakSet} endsAt={state.endsAt} breakMinutes={state.breakMinutes} now={now} />;
@@ -387,6 +416,12 @@ function Timer({ companion }: { companion: boolean }) {
           </div>
           <p className="caption end" hidden={!running || state.endsAt == null}>
             {locked ? "Screen unlocks at" : "Next break at"} <strong>{state.endsAt ? unlockLabel(state.endsAt, now) : ""}</strong>
+            {state.phase === "work" && !state.focusExtended && !asking ? (
+              <button type="button" className="secondary extend-focus" onClick={extend}
+                disabled={extending || displayMs <= 0 || (linkedRef.current && link !== "on")}>
+                +5 min
+              </button>
+            ) : null}
           </p>
           {slogan ? <h2 className="slogan">{slogan}</h2> : null}
           <p className="hint">{hint}</p>

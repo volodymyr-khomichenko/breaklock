@@ -33,6 +33,25 @@ test("partial work records elapsed time without a completion, and sleep creates 
   assert.deepEqual(afterWake, stopped);
 });
 
+test("five added minutes accrue only as observed and the extended focus counts once", () => {
+  const start = new Date(2026, 11, 12, 9).getTime();
+  const work = { phase: "work", endsAt: start + 60_000 };
+  const extended = { ...work, endsAt: work.endsAt + 300_000, focusExtended: true };
+  const rest = { phase: "break", endsAt: extended.endsAt + 60_000 };
+  let stats = observeStatistics(null, off, work, start);
+  stats = observeStatistics(stats, work, extended, start + 45_000);
+  const [atExtension] = dailyRows(stats, start, 1);
+  assert.equal(atExtension.focusMs, 45_000);
+  assert.equal(atExtension.focusCount, 0);
+  for (let now = start + 75_000; now < extended.endsAt; now += 30_000) {
+    stats = observeStatistics(stats, extended, extended, now, { complete: true });
+  }
+  stats = observeStatistics(stats, extended, rest, extended.endsAt, { complete: true });
+  stats = observeStatistics(stats, rest, rest, extended.endsAt, { complete: true });
+  const [finished] = dailyRows(stats, start, 1);
+  assert.equal(finished.focusMs, 360_000);
+  assert.equal(finished.focusCount, 1);
+});
 test("browser restart and timezone changes reset the observation boundary", () => {
   const start = new Date(2026, 11, 12, 9).getTime();
   const work = { phase: "work", endsAt: start + 120_000 };

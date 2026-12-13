@@ -1,5 +1,5 @@
 /* global chrome */
-import { formatRemaining, normalizeHost } from "./cycle.js";
+import { FOCUS_EXTENSION_MINUTES, formatRemaining, normalizeHost } from "./cycle.js";
 import { progressPercent, unlockLabel } from "./break-sets.js";
 import { addHostRow, commitHostEnter, removeHostRow, rowHasRemove, rowsForSaved } from "./hosts.js";
 import { mountPresets } from "./presets-popup.js";
@@ -23,6 +23,7 @@ const barEl = document.querySelector("#progress-bar");
 const endEl = document.querySelector("#end");
 const endLabelEl = document.querySelector("#end-label");
 const endTimeEl = document.querySelector("#end-time");
+const extendEl = document.querySelector("#extend-focus");
 const sloganEl = document.querySelector("#slogan");
 const hostCountEl = document.querySelector("#host-count");
 const nextEl = document.querySelector("#next");
@@ -34,6 +35,8 @@ const steppers = ["work-dec", "work-inc", "break-dec", "break-inc"].map((id) =>
 let state = null;
 let dirty = false;
 let asking = false;
+let extending = false;
+let extensionAttempt = 0;
 
 let renderingHosts = false;
 let invalidHostDrafts = null;
@@ -131,12 +134,14 @@ function paint() {
       : state.endsAt - Date.now();
   timeEl.textContent = formatRemaining(ms);
   timerEl.classList.toggle("live", running);
-  const duration = locked ? state.breakMinutes : state.workMinutes;
+  const duration = locked ? state.breakMinutes : state.workMinutes + (state.focusExtended ? FOCUS_EXTENSION_MINUTES : 0);
   progressEl.hidden = !running;
   if (running && state.endsAt != null) barEl.style.width = `${progressPercent(duration, state.endsAt, Date.now())}%`;
   endEl.hidden = !running || state.endsAt == null;
   endLabelEl.textContent = locked ? "Screen unlocks at" : "Next break at";
   if (state.endsAt != null) endTimeEl.textContent = unlockLabel(state.endsAt, Date.now());
+  extendEl.hidden = state.phase !== "work" || state.focusExtended || asking;
+  extendEl.disabled = extending || ms <= 0;
   sloganEl.textContent =
     state.phase === "work"
       ? "One task. Full attention."
@@ -173,8 +178,9 @@ function paint() {
 }
 
 async function call(message) {
+  const attempt = extensionAttempt;
   const next = await chrome.runtime.sendMessage(message);
-  if (!next || next.error) return;
+  if (attempt !== extensionAttempt || !next || next.error) return;
   showState(next);
 }
 
@@ -187,6 +193,21 @@ function showState(next) {
   state = next;
   paint();
 }
+
+extendEl.addEventListener("click", async () => {
+  if (extending || !state || state.phase !== "work" || state.focusExtended || asking) return;
+  extending = true;
+  extensionAttempt += 1;
+  paint();
+  try {
+    await call({ type: "extend-focus", endsAt: state.endsAt });
+  } catch {
+    // A subsequent poll will refresh the timer if the worker disconnected.
+  } finally {
+    extending = false;
+    paint();
+  }
+});
 
 mountPresets(showState);
 
@@ -297,4 +318,6 @@ call({ type: "get" });
 setInterval(() => {
   if (state && state.phase !== "off") paint();
 }, 250);
-setInterval(() => call({ type: "get" }), 1000);
+setInterval(() => {
+  if (!extending) call({ type: "get" });
+}, 1000);

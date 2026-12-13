@@ -3,6 +3,8 @@ export {
   catchUp,
   disable,
   enable,
+  extendFocus,
+  FOCUS_EXTENSION_MINUTES,
   formatRemaining,
   hostAllowed,
   normalize,

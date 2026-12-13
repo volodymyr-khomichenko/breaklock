@@ -6,6 +6,7 @@ export interface PhaseState {
   breakMinutes: number;
   phase: Phase;
   endsAt: number | null;
+  focusExtended: boolean;
   stopAfterBreak: boolean;
   allowHosts: string[];
 }
@@ -16,6 +17,7 @@ export const LIMITS: {
 };
 
 export const MAX_HOSTS: number;
+export const FOCUS_EXTENSION_MINUTES: 5;
 
 export function clampMinutes(kind: "work" | "break", value: unknown): number;
 export function normalizeHost(value: unknown): string;
@@ -24,6 +26,7 @@ export function hostAllowed(pageHost: string, allowHosts: string[] | string): bo
 export function normalize(raw: unknown): PhaseState;
 export function catchUp(state: PhaseState, now: number): PhaseState;
 export function enable(state: PhaseState, now: number): PhaseState;
+export function extendFocus(state: PhaseState, now: number, expectedDeadline: number): PhaseState;
 export function disable(state: PhaseState, now?: number, takeBreak?: boolean): PhaseState;
 export function setMinutes(
   state: PhaseState,

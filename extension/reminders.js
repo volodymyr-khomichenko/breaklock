@@ -1,4 +1,5 @@
 /* global chrome */
+import { FOCUS_EXTENSION_MINUTES } from "./cycle.js";
 const MAX_DELAY = 8_000;
 const MINUTE = 60_000;
 const ALARMS = [["focus-reminder-3", 3], ["focus-reminder-1", 1]];
@@ -8,7 +9,8 @@ export function reminderMode(value) {
 }
 
 export function reminderDeadline(state, minutes) {
-  return state.phase === "work" && state.workMinutes > minutes ? state.endsAt - minutes * MINUTE : null;
+  const duration = state.workMinutes + (state.focusExtended ? FOCUS_EXTENSION_MINUTES : 0);
+  return state.phase === "work" && duration > minutes ? state.endsAt - minutes * MINUTE : null;
 }
 
 async function settings() {
@@ -17,6 +19,18 @@ async function settings() {
 
 function claimedMinutes(receipt, endsAt) {
   return receipt?.endsAt === endsAt && Array.isArray(receipt?.minutes) ? receipt.minutes : [];
+}
+
+function authorizedMinutes(receipt, endsAt) {
+  const claimed = claimedMinutes(receipt, endsAt);
+  // Older receipts tracked claims but not authorization, so avoid replaying them.
+  return Array.isArray(receipt?.authorized) ? claimed.filter((minutes) => receipt.authorized.includes(minutes)) : claimed;
+}
+
+export async function extendedReminderReceipt(previousDeadline, endsAt) {
+  const { reminderReceipt } = await settings();
+  const authorized = authorizedMinutes(reminderReceipt, previousDeadline);
+  return { endsAt, minutes: authorized, authorized };
 }
 
 export async function scheduleReminders(state, now = Date.now()) {
@@ -46,20 +60,27 @@ export async function claimReminder(state, alarm, now = Date.now()) {
   const mode = reminderMode(raw);
   const claimed = claimedMinutes(prior, state.endsAt);
   if (mode === "off" || claimed.includes(minutes)) return null;
-  await chrome.storage.local.set({ reminderReceipt: { endsAt: state.endsAt, minutes: [...claimed, minutes] } });
+  await chrome.storage.local.set({ reminderReceipt: {
+    endsAt: state.endsAt, minutes: [...claimed, minutes], authorized: authorizedMinutes(prior, state.endsAt),
+  } });
   return { target: "focus-audio", mode, minutes, endsAt: state.endsAt, expiresAt: due + MAX_DELAY };
 }
 
 export async function authorizeReminder(cue) {
   if (!cue || (cue.minutes !== 1 && cue.minutes !== 3) || reminderMode(cue.mode) === "off") return false;
   const state = await chrome.storage.local.get([
-    "enabled", "phase", "workMinutes", "endsAt", "reminderMode", "reminderReceipt",
+    "enabled", "phase", "workMinutes", "endsAt", "focusExtended", "reminderMode", "reminderReceipt",
   ]);
   const due = reminderDeadline(state, cue.minutes);
   const now = Date.now();
-  return state.enabled === true && state.endsAt === cue.endsAt && state.reminderMode === cue.mode &&
+  const claimed = claimedMinutes(state.reminderReceipt, state.endsAt);
+  const authorized = authorizedMinutes(state.reminderReceipt, state.endsAt);
+  const valid = state.enabled === true && state.endsAt === cue.endsAt && state.reminderMode === cue.mode &&
     due !== null && cue.expiresAt === due + MAX_DELAY && now >= due && now <= cue.expiresAt &&
-    now < cue.endsAt && claimedMinutes(state.reminderReceipt, state.endsAt).includes(cue.minutes);
+    now < cue.endsAt && claimed.includes(cue.minutes) && !authorized.includes(cue.minutes);
+  if (!valid) return false;
+  await chrome.storage.local.set({ reminderReceipt: { endsAt: state.endsAt, minutes: claimed, authorized: [...authorized, cue.minutes] } });
+  return true;
 }
 
 let creating;

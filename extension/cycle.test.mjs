@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { catchUp, disable, enable, formatRemaining, hostAllowed, normalize, normalizeHost, setHosts, setMinutes } from "./cycle.js";
+import { catchUp, disable, enable, extendFocus, formatRemaining, hostAllowed, normalize, normalizeHost, setHosts, setMinutes } from "./cycle.js";
 
 test("defaults are 30 work and 15 break", () => {
   const state = normalize(undefined);
@@ -56,6 +56,30 @@ test("enabling twice does not reset the clock", () => {
   assert.equal(again.endsAt, started.endsAt);
 });
 
+test("one extension keeps configured durations and survives storage until the next phase", () => {
+  const idle = normalize({ workMinutes: 20, breakMinutes: 7 });
+  const work = enable(idle, 0);
+  const oldEnd = work.endsAt;
+  assert.equal(extendFocus(idle, 0, oldEnd), idle);
+  assert.equal(extendFocus(work, oldEnd, oldEnd), work);
+  const extended = extendFocus(work, oldEnd - 1, oldEnd);
+  assert.equal(extended.endsAt, oldEnd + 300_000);
+  assert.equal(extended.workMinutes, 20);
+  assert.equal(extended.breakMinutes, 7);
+  const restored = normalize(JSON.parse(JSON.stringify(extended)));
+  assert.equal(restored.focusExtended, true);
+  assert.equal(extendFocus(restored, oldEnd, restored.endsAt), restored);
+  assert.equal(catchUp(restored, oldEnd), restored);
+  const rest = catchUp(restored, extended.endsAt);
+  assert.equal(rest.phase, "break");
+  assert.equal(rest.focusExtended, false);
+  assert.equal(extendFocus(rest, extended.endsAt, rest.endsAt), rest);
+  const nextWork = catchUp(restored, rest.endsAt);
+  assert.equal(nextWork.phase, "work");
+  assert.equal(nextWork.endsAt, rest.endsAt + 20 * 60_000);
+  assert.equal(extendFocus(nextWork, rest.endsAt, oldEnd), nextWork);
+  assert.equal(extendFocus(nextWork, rest.endsAt, nextWork.endsAt).focusExtended, true);
+});
 test("broken storage turns the session off", () => {
   const state = normalize({ enabled: true, phase: "work", endsAt: "soon", workMinutes: "25" });
   assert.equal(state.enabled, false);
