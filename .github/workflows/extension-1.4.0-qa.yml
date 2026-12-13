@@ -32,7 +32,7 @@ jobs:
           unzip -q "$RUNNER_TEMP/breaklock/breaklock-1.4.0-cws.zip" -d "$RUNNER_TEMP/breaklock/extension"
           printf 'BREAKLOCK_EXTENSION_DIR=%s\n' "$RUNNER_TEMP/breaklock/extension" >> "$GITHUB_ENV"
       - name: Verify real Chrome installation and onboarding
-        run: BREAKLOCK_NATIVE_WELCOME=1 node --test --test-isolation=none extension/welcome.test.mjs
+        run: BREAKLOCK_NATIVE_WELCOME=1 xvfb-run -a node --test --test-isolation=none extension/welcome.test.mjs
       - name: Test the unpacked candidate in real MV3 mode
         if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         run: |

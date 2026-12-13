@@ -25,12 +25,15 @@ test("real MV3 install, pin states, Start, skip, worker restart, browser restart
 
   async function launch() {
     context = await chromium.launchPersistentContext(profile, {
-      channel: "chromium", executablePath: process.env.BREAKLOCK_CHROMIUM_PATH || undefined, headless: true,
+      channel: "chromium", executablePath: process.env.BREAKLOCK_CHROMIUM_PATH || undefined,
+      headless: !process.env.DISPLAY, timeout: 12_000,
       ignoreDefaultArgs: ["--disable-extensions"], args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
     });
+    context.setDefaultTimeout(6_000);
     return context.serviceWorkers()[0] ?? context.waitForEvent("serviceworker", { timeout: 8_000 });
   }
 
+  console.log("Launching Chrome with a fresh profile.");
   let worker = await launch();
   const id = new URL(worker.url()).hostname;
   const welcomeUrl = new URL("welcome.html", worker.url()).href;
@@ -54,6 +57,7 @@ test("real MV3 install, pin states, Start, skip, worker restart, browser restart
   assert.equal(await first.getByRole("button", { name: /Start my first focus session/ }).isDisabled(), true);
   assert.equal((await stateFrom(first)).phase, "off");
   await Promise.all([first.waitForEvent("close"), first.getByRole("button", { name: "I’ll start later" }).click()]);
+  console.log("Fresh installation opened one welcome tab, and Skip left the timer off.");
 
   let popup = await openPopup();
   await popup.getByRole("heading", { name: "One-time setup" }).waitFor();
@@ -76,6 +80,7 @@ test("real MV3 install, pin states, Start, skip, worker restart, browser restart
   await welcome.goto(welcomeUrl);
   await welcome.getByText("Pinned to your Chrome toolbar", { exact: true }).waitFor();
   assert.equal(await welcome.evaluate(async () => (await chrome.action.getUserSettings()).isOnToolbar), true);
+  console.log("Chrome reported the pinned state after restarting with the same profile.");
   const focus = welcome.getByRole("spinbutton", { name: "Focus minutes" });
   const rest = welcome.getByRole("spinbutton", { name: "Break minutes" });
   const start = welcome.getByRole("button", { name: /Start my first focus session/ });
@@ -98,6 +103,7 @@ test("real MV3 install, pin states, Start, skip, worker restart, browser restart
   assert.equal(active.breakMinutes, 6);
   assert.equal(active.setupRequiredVersion, null);
   assert.ok(active.endsAt >= before + 24 * 60_000 && active.endsAt <= Date.now() + 24 * 60_000);
+  console.log("The acknowledged Start created one real focus session.");
 
   // A normal website does not get an extension messaging entry point.
   await context.route("https://not-breaklock.test/", (route) => route.fulfill({ body: "Example", contentType: "text/plain" }));
@@ -150,4 +156,5 @@ test("real MV3 install, pin states, Start, skip, worker restart, browser restart
   assert.deepEqual(await popup.evaluate((keys) => chrome.storage.local.get(keys), Object.keys(retained)), retained);
   assert.deepEqual(await popup.evaluate(async () => (await chrome.storage.local.get(["statistics"])).statistics.days), history);
   assert.deepEqual(welcomePages(), []);
+  console.log("The update retained the running timer and user data without opening welcome.");
 });
