@@ -11,12 +11,11 @@ function duration(ms: number) {
 }
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-const actionsCss = ".demo-statistics .choice{display:flex;flex-wrap:wrap;gap:8px}.demo-statistics .choice button{padding:5px 8px}";
+const actionsCss = ".demo-statistics .choice{display:flex;flex-wrap:wrap;gap:8px}.demo-statistics .choice button,.demo-statistics .choice a{padding:5px 8px}.demo-statistics .choice a{align-self:center;color:var(--accent);font-size:13px}";
 
-export function DemoStatistics({ data, now, close, clear }: {
+export function DemoStatistics({ data, now, clear }: {
   data: StatisticsData | null;
   now: number;
-  close: () => void;
   clear: () => void;
 }) {
   const [period, setPeriod] = useState(7);
@@ -74,7 +73,7 @@ export function DemoStatistics({ data, now, close, clear }: {
               setCleared(true);
             }
           }}>Clear statistics</button>
-          <button type="button" onClick={close}>Back to timer</button>
+          <a href="/?demo=1">Back to timer</a>
         </div>
         {cleared && <p className="note" role="status">Statistics cleared.</p>}
       </main>

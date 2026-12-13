@@ -1,4 +1,6 @@
 /* global chrome */
+import { reminderClip } from "./reminder-clips.js";
+
 let playing = null;
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
@@ -9,7 +11,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     const authorized = await chrome.runtime.sendMessage({ type: "authorize-focus-audio", cue: message });
     if (authorized !== true ||
         Date.now() > message.expiresAt || Date.now() >= message.endsAt) return { played: false, reason: "stale" };
-    const clip = message.mode === "sound" ? "chime" : message.minutes === 3 ? "three" : "one";
+    const clip = reminderClip(message.mode, message.minutes);
     playing = new Audio(`audio/${clip}.ogg`);
     await playing.play();
     return { played: true };

@@ -38,6 +38,32 @@ test("presets preserve legacy durations, support CRUD and apply only while idle"
   assert.equal((await call({ type: "preset-delete", id })).presets.some((preset) => preset.id === id), false);
 });
 
+test("the dedicated Settings tab preserves manual durations and denies private commands to web pages", async (t) => {
+  const { chrome, request, start, state } = workerFixture(t, { setupAcknowledgedVersion: "1.4.0", reminderMode: "voice" });
+  await start("1.4.0");
+  const settings = { id: chrome.runtime.id, frameId: 0, url: chrome.runtime.getURL("settings.html#manual-duration") };
+  const popup = { ...settings, url: chrome.runtime.getURL("popup.html") };
+  const manual = { type: "manual-duration", workMinutes: 22, breakMinutes: 8 };
+  for (const message of [manual, { type: "reminder-set", mode: "sound" }, { type: "preset-delete", id: "deep" }]) {
+    assert.equal((await request(message, true, { url: "https://breaklock-two.vercel.app/settings" })).error, "rejected");
+    assert.equal((await request(message, false, { ...settings, frameId: 1 })).error, "rejected");
+  }
+  assert.equal((await request({ type: "reminder-get" }, false, settings)).mode, "voice");
+  assert.match((await request({ ...manual, breakMinutes: 121 }, false, settings)).error, /valid/);
+  await request(manual, false, settings);
+  await request({ type: "preset-apply", id: "balanced" }, false, popup);
+  assert.equal(state.workMinutes, 45);
+  assert.equal(state.breakMinutes, 15);
+  await request({ type: "preset-apply", id: "@custom" }, false, popup);
+  assert.equal(state.workMinutes, 22);
+  assert.equal(state.breakMinutes, 8);
+  const active = await request({ type: "enable" });
+  assert.match((await request({ ...manual, workMinutes: 60 }, false, settings)).error, /Stop/);
+  assert.equal((await request({ type: "reminder-set", mode: "sound" }, false, settings)).mode, "sound");
+  assert.equal(state.endsAt, active.endsAt);
+  assert.equal(state.phase, "work");
+});
+
 test("only the extension's top-frame review action can open the protected Store page during a break", async (t) => {
   const { chrome, request, start } = workerFixture(t, { enabled: true, phase: "break", endsAt: Date.now() + 120_000 });
   const opened = [];

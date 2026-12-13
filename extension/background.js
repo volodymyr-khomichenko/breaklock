@@ -5,7 +5,7 @@ import { planLiveInjection, resumePlan, sessionPlan } from "./guard.js";
 import { APP_ORIGINS, APP_URL, isAppUrl } from "./link.js";
 import { externalSenderAllowed, parseCommand } from "./messages.js";
 import { REVIEW_URL, reviewMessage, rotateReview } from "./reviews.js";
-import { presetValues, readPresets } from "./presets.js";
+import { CUSTOM_PRESET_ID, durationValues, presetSelection, presetValues, readPresets } from "./presets.js";
 import { authorizeReminder, claimReminder, extendedReminderReceipt, isReminderAlarm, playReminder, reminderMode, scheduleReminders } from "./reminders.js";
 import { observeStatistics } from "./statistics.js";
 
@@ -176,12 +176,13 @@ function notify(title, message) {
   });
 }
 
-async function commit(prev, next, { now = Date.now(), complete = false, reminderReceipt, welcomeStart = false } = {}) {
+async function commit(prev, next, { now = Date.now(), complete = false, reminderReceipt, welcomeStart = false, presetChoice } = {}) {
   const breakRotation = applyRotation(prev.breakRotation, next);
   const { setupRequiredVersion, ...timer } = next;
   const reviewRotation = rotateReview(prev.reviewRotation, next);
   const stored = { ...timer, breakRotation, breakSet: snapshotSet(breakRotation.setId), reviewRotation, reviewMessage: reviewMessage(reviewRotation) };
   if (reminderReceipt) stored.reminderReceipt = reminderReceipt;
+  if (presetChoice) stored.presetChoice = presetChoice;
   if (welcomeStart) {
     stored[setupKey] = installedVersion;
     stored[welcomeStartedKey] = true;
@@ -368,6 +369,8 @@ function onCommand(message, sender, sendResponse, external = false) {
       return sendResponse(await commit(current, next, { now, welcomeStart: true }));
     }
     const popup = !external && sender.id === chrome.runtime.id && sender.url === chrome.runtime.getURL("popup.html");
+    const settingsPage = !external && sender.id === chrome.runtime.id && sender.frameId === 0 &&
+      sender.url?.split("#")[0] === chrome.runtime.getURL("settings.html");
     const statisticsPage = !external && sender.id === chrome.runtime.id && sender.url === chrome.runtime.getURL("statistics.html");
     if (statisticsPage && (message?.type === "statistics-get" || message?.type === "statistics-clear")) {
       const current = await sync();
@@ -380,7 +383,7 @@ function onCommand(message, sender, sendResponse, external = false) {
       }
       return sendResponse({ days: statistics?.days ?? {} });
     }
-    if (popup && (message?.type === "reminder-get" || message?.type === "reminder-set")) {
+    if ((popup || settingsPage) && (message?.type === "reminder-get" || message?.type === "reminder-set")) {
       if (message.type === "reminder-set") {
         if (!["voice", "sound", "off"].includes(message.mode)) return sendResponse({ error: "Invalid reminder mode." });
         await chrome.storage.local.set({ reminderMode: message.mode });
@@ -390,13 +393,29 @@ function onCommand(message, sender, sendResponse, external = false) {
       const { reminderMode: mode } = await chrome.storage.local.get(["reminderMode"]);
       return sendResponse({ mode: reminderMode(mode) });
     }
-    if (popup &&
+    if (settingsPage && message?.type === "manual-duration") {
+      const current = await sync();
+      const durations = durationValues(message);
+      if (!durations) return sendResponse({ error: "Enter valid focus and break durations." });
+      if (current.phase !== "off") return sendResponse({ error: "Stop the session before changing durations." });
+      return sendResponse(await commit(current, { ...current, ...durations }, {
+        presetChoice: { id: CUSTOM_PRESET_ID, custom: durations },
+      }));
+    }
+    if ((popup || settingsPage) &&
         ["presets-get", "preset-apply", "preset-save", "preset-delete"].includes(message?.type)) {
-      const { presets: stored } = await chrome.storage.local.get(["presets"]);
+      const { presets: stored, presetChoice } = await chrome.storage.local.get(["presets", "presetChoice"]);
       const presets = readPresets(stored);
-      if (message.type === "presets-get") return sendResponse({ presets });
+      if (message.type === "presets-get") return sendResponse({ presets, choice: presetChoice });
       const current = await sync();
       if (current.phase !== "off") return sendResponse({ error: "Stop the session before changing presets." });
+      if (message.type === "preset-apply") {
+        const selection = presetSelection(current, presets, presetChoice, message.id);
+        if (!selection) return sendResponse({ error: "That preset is unavailable." });
+        const { durations, choice } = selection;
+        const state = await commit(current, { ...current, ...durations }, { presetChoice: choice });
+        return sendResponse({ state, choice });
+      }
       const existing = presets.findIndex(({ id }) => id === message.id);
       if (message.type === "preset-save") {
         const values = presetValues(message);
@@ -412,8 +431,6 @@ function onCommand(message, sender, sendResponse, external = false) {
         await chrome.storage.local.set({ presets });
         return sendResponse({ presets });
       }
-      const { workMinutes, breakMinutes } = presets[existing];
-      return sendResponse({ state: await commit(current, { ...current, workMinutes, breakMinutes }) });
     }
     const command = parseCommand(message);
     if (!command) {

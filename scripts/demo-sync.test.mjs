@@ -56,14 +56,25 @@ async function shot(page, name) {
   await page.screenshot({ path: join(screenshots, `${name}.png`), fullPage: true });
 }
 
-async function setMinutes(page, label, value) {
-  const input = page.getByRole("textbox", { name: label, exact: true });
+async function openPanel(page, label) {
+  const [panel] = await Promise.all([
+    page.context().waitForEvent("page"),
+    page.getByRole("link", { name: label, exact: true }).click(),
+  ]);
+  await panel.waitForLoadState("domcontentloaded");
+  await panel.clock.install({ time: await page.evaluate(() => Date.now()) });
+  await panel.reload();
+  return panel;
+}
+
+async function setMinutes(settings, label, value) {
+  const input = settings.locator("[data-manual]").getByRole("spinbutton", { name: label, exact: true });
   await input.fill(String(value));
   await input.blur();
-  await page.waitForFunction((expected) => {
+  await settings.waitForFunction((expected) => {
     const timer = JSON.parse(localStorage.getItem("breaklock"));
     return timer?.[expected.field] === expected.value;
-  }, { field: label === "Work minutes" ? "workMinutes" : "breakMinutes", value });
+  }, { field: label === "Focus minutes" ? "workMinutes" : "breakMinutes", value });
 }
 
 const readTimer = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("breaklock")));
@@ -72,48 +83,65 @@ test("demo presets select, create, edit, delete and persist alongside manual set
   const { page, url } = await fixture(t);
   await page.goto(url);
   await page.getByRole("link", { name: "Try Breaklock" }).click();
-  const quick = page.getByRole("button", { name: /Quick Focus/ });
-  await quick.waitFor();
-  await page.getByRole("button", { name: /Deep Work, 60 min focus/ }).click();
+  const chooser = page.getByRole("combobox", { name: "Focus presets" });
+  await chooser.getByText("Quick Focus — 30 / 10 min", { exact: true }).waitFor({ state: "attached" });
+  assert.equal(await chooser.inputValue(), "@default");
+  await chooser.selectOption({ label: "Deep Work — 60 / 30 min" });
   await page.waitForFunction(() => JSON.parse(localStorage.getItem("breaklock"))?.workMinutes === 60);
-  await page.getByText("Manage presets", { exact: true }).click();
-  const presets = page.getByRole("heading", { name: "Focus presets" }).locator("..");
-  const name = presets.getByRole("textbox", { name: "Name" });
-  const focus = presets.getByRole("spinbutton", { name: "Focus minutes" });
-  const rest = presets.getByRole("spinbutton", { name: "Break minutes" });
+  await page.getByText("60:00", { exact: true }).waitFor();
+  await shot(page, "05-main");
+  await chooser.click();
+  await shot(page, "05-preset-dropdown");
+  await page.keyboard.press("Escape");
+  const settings = await openPanel(page, "Manage presets");
+  assert.equal(new URL(settings.url()).pathname, "/settings");
+  const presets = settings.locator("#focus-presets");
+  await presets.getByRole("button", { name: "+ Add preset" }).click();
+  const editor = presets.locator("[data-editor]");
+  const name = editor.getByRole("textbox", { name: "Preset name" });
+  const focus = editor.getByRole("spinbutton", { name: "Focus minutes" });
+  const rest = editor.getByRole("spinbutton", { name: "Break minutes" });
   await name.fill("Writing");
   await focus.fill("38");
   await rest.fill("8");
-  await presets.getByRole("button", { name: "Save preset" }).click();
-  await presets.getByRole("button", { name: "Writing, 38 min focus, 8 min break" }).waitFor();
+  await editor.getByRole("button", { name: "Save preset" }).click();
+  await presets.getByText("38 min focus · 8 min break", { exact: true }).waitFor();
+  await presets.getByRole("button", { name: "Edit Writing", exact: true }).click();
   await name.fill("Writing sprint");
   await focus.fill("40");
-  await presets.getByRole("button", { name: "Save preset" }).click();
-  const custom = presets.getByRole("button", { name: "Writing sprint, 40 min focus, 8 min break" });
-  await custom.click();
+  await editor.getByRole("button", { name: "Save preset" }).click();
+  await presets.getByText("40 min focus · 8 min break", { exact: true }).waitFor();
+  const customLabel = "Writing sprint — 40 / 8 min";
+  await chooser.selectOption({ label: customLabel });
   await page.waitForFunction(() => JSON.parse(localStorage.getItem("breaklock"))?.workMinutes === 40);
-  await shot(page, "03a-presets");
   await page.reload();
-  await custom.waitFor();
+  await chooser.getByText(customLabel, { exact: true }).waitFor({ state: "attached" });
   assert.equal((await readTimer(page)).breakMinutes, 8);
-  await page.getByText("Manage presets", { exact: true }).click();
-  await presets.getByRole("combobox", { name: "Preset" }).selectOption({ label: "Writing sprint" });
-  await presets.getByRole("button", { name: "Delete preset" }).click();
-  await custom.waitFor({ state: "hidden" });
-  await setMinutes(page, "Work minutes", 7);
+  settings.once("dialog", (dialog) => dialog.accept());
+  await presets.getByRole("button", { name: "Delete Writing sprint" }).click();
+  await chooser.getByText(customLabel, { exact: true }).waitFor({ state: "detached" });
+  await setMinutes(settings, "Focus minutes", 7);
   assert.equal((await readTimer(page)).workMinutes, 7);
-  assert.equal(await presets.getByRole("button", { name: /min focus/ }).count(), 3);
+  assert.equal(await chooser.locator("option").count(), 5);
+  await chooser.selectOption("quick");
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem("breaklock"))?.workMinutes === 30);
+  await chooser.selectOption("@custom");
+  await page.getByText("07:00", { exact: true }).waitFor();
+  assert.equal((await readTimer(page)).breakMinutes, 8);
+  await settings.close();
 });
 
 test("demo records observed timer activity and rotates the break, activities, and review together", options, async (t) => {
   const { page, context, url } = await fixture(t);
   await page.goto(`${url}/?demo=1`);
-  const openStatistics = page.getByRole("button", { name: "Statistics", exact: true });
-  await openStatistics.click();
-  await page.getByText("No timer activity recorded for this period.").waitFor();
-  await page.getByRole("button", { name: "Back to timer" }).click();
-  await setMinutes(page, "Work minutes", 1);
-  await setMinutes(page, "Rest minutes", 1);
+  let statistics = await openPanel(page, "Statistics");
+  assert.equal(new URL(statistics.url()).pathname, "/statistics");
+  await statistics.getByText("No timer activity recorded for this period.").waitFor();
+  await statistics.close();
+  const settings = await openPanel(page, "Settings");
+  await setMinutes(settings, "Focus minutes", 1);
+  await setMinutes(settings, "Break minutes", 1);
+  await settings.close();
   await page.getByRole("button", { name: "Start session" }).click();
   const extend = page.getByRole("button", { name: "+5 min", exact: true });
   await extend.waitFor();
@@ -160,8 +188,9 @@ test("demo records observed timer activity and rotates the break, activities, an
   await page.clock.setSystemTime(rest.endsAt - 30_000);
   await page.waitForFunction(() => document.querySelector(".countdown").textContent.startsWith("00:"));
   await page.clock.setSystemTime(rest.endsAt + 100);
-  await openStatistics.click();
-  const today = page.locator(".daily section").first();
+  statistics = await openPanel(page, "Statistics");
+  await statistics.getByRole("meter").first().waitFor();
+  const today = statistics.locator(".daily section").first();
   assert.equal(await today.getByText("1", { exact: true }).count(), 2);
   const { days, cursor } = await readStats();
   const [day] = Object.values(days);
@@ -170,18 +199,18 @@ test("demo records observed timer activity and rotates the break, activities, an
   assert.ok(day.breakMs >= 59_000 && day.breakMs <= 60_000, JSON.stringify(day));
   assert.equal(await today.getByText(day.breakMs < 60_000 ? "<1 min" : "1 min", { exact: true }).count(),
     day.breakMs < 60_000 ? 1 : 2);
-  assert.equal(await page.locator(".history li").count(), 7);
-  await shot(page, "03a-statistics");
-  await page.getByLabel("Period").selectOption("30");
-  assert.equal(await page.locator(".history li").count(), 30);
-  page.once("dialog", (dialog) => dialog.dismiss());
-  await page.getByRole("button", { name: "Clear statistics" }).click();
-  assert.equal(await page.locator(".history li").count(), 30);
-  page.once("dialog", (dialog) => dialog.accept());
-  await page.getByRole("button", { name: "Clear statistics" }).click();
-  await page.getByText("Statistics cleared.").waitFor();
-  await page.getByText("No timer activity recorded for this period.").waitFor();
-  await page.getByRole("button", { name: "Back to timer" }).click();
+  assert.equal(await statistics.locator(".history li").count(), 7);
+  await shot(statistics, "05-statistics");
+  await statistics.getByLabel("Period").selectOption("30");
+  assert.equal(await statistics.locator(".history li").count(), 30);
+  statistics.once("dialog", (dialog) => dialog.dismiss());
+  await statistics.getByRole("button", { name: "Clear statistics" }).click();
+  assert.equal(await statistics.locator(".history li").count(), 30);
+  statistics.once("dialog", (dialog) => dialog.accept());
+  await statistics.getByRole("button", { name: "Clear statistics" }).click();
+  await statistics.getByText("Statistics cleared.").waitFor();
+  await statistics.getByText("No timer activity recorded for this period.").waitFor();
+  await statistics.close();
   await page.getByRole("button", { name: "Stop session" }).click();
   await page.getByRole("button", { name: "Start break" }).click();
   await page.getByText(/Got a spare minute/).waitFor();
@@ -201,14 +230,16 @@ test("demo plays bundled voice and sound in Chromium, reschedules on extension, 
     };
   });
   await page.goto(`${url}/?demo=1`);
-  const mode = page.getByRole("combobox", { name: "Focus reminder" });
-  assert.equal(await mode.inputValue(), "off");
-  await mode.selectOption("voice");
-  await page.reload();
-  await mode.waitFor();
-  assert.equal(await mode.inputValue(), "voice");
-  await shot(page, "03a-voice-reminders");
-  await setMinutes(page, "Work minutes", 4);
+  const settings = await openPanel(page, "Settings");
+  const mode = (value) => settings.locator(`input[name=reminder][value=${value}]`);
+  await mode("off").waitFor();
+  assert.equal(await mode("off").isChecked(), true);
+  await mode("voice").check();
+  await settings.getByText("Reminder preference saved.", { exact: true }).waitFor();
+  await settings.reload();
+  await settings.locator("[data-reminder]:enabled").waitFor();
+  assert.equal(await mode("voice").isChecked(), true);
+  await setMinutes(settings, "Focus minutes", 4);
   await page.getByRole("button", { name: "Start session" }).click();
   const extend = page.getByRole("button", { name: "+5 min", exact: true });
   await extend.waitFor();
@@ -227,8 +258,10 @@ test("demo plays bundled voice and sound in Chromium, reschedules on extension, 
   async function startShort(reminderMode) {
     await page.getByRole("button", { name: "Stop session" }).click();
     await page.getByRole("button", { name: "Just stop" }).click();
-    await setMinutes(page, "Work minutes", 2);
-    await mode.selectOption(reminderMode);
+    await settings.clock.setSystemTime(await page.evaluate(() => Date.now()));
+    await setMinutes(settings, "Focus minutes", 2);
+    await mode(reminderMode).check();
+    await settings.waitForFunction((value) => JSON.parse(localStorage.getItem("breaklock-demo-reminder-mode")) === value, reminderMode);
     await page.getByRole("button", { name: "Start session" }).click();
     await extend.waitFor();
     const timer = await readTimer(page);
@@ -236,10 +269,67 @@ test("demo plays bundled voice and sound in Chromium, reschedules on extension, 
   }
   await startShort("sound");
   await page.waitForFunction(() => window.demoClips.length === 3);
-  assert.match((await page.evaluate(() => window.demoClips))[2], /data:audio\/ogg|chime-.*\.ogg$/);
+  assert.match((await page.evaluate(() => window.demoClips))[2], /double-chime-.*\.ogg$/);
   await startShort("off");
   const silent = await readTimer(page);
   await page.clock.setSystemTime(silent.endsAt + 30);
   await page.getByText("Demo break. Other websites remain available.").waitFor();
   assert.equal((await page.evaluate(() => window.demoClips)).length, 3);
+});
+
+test("web Settings plays the four production clips, stops previews and preserves the running demo timer", options, async (t) => {
+  const { page, context, url } = await fixture(t);
+  await context.addInitScript(() => {
+    globalThis.previewAudio = [];
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      globalThis.previewAudio.push(this);
+      return play.call(this);
+    };
+  });
+  await page.goto(`${url}/?demo=1`);
+  await page.getByRole("button", { name: "Start session", exact: true }).click();
+  await page.getByText("Focus session", { exact: true }).waitFor();
+  const start = await readTimer(page);
+  const settings = await openPanel(page, "Settings");
+  await settings.locator("[data-reminder]:enabled").waitFor();
+  assert.equal(await settings.getByRole("button", { name: /Play preview/ }).count(), 0);
+  await settings.locator("input[value=voice]").check();
+  await settings.getByText("Reminder preference saved.", { exact: true }).waitFor();
+  assert.match(await settings.getByText(/Your break starts in three minutes/).innerText(), /Start wrapping up your work/);
+  assert.match(await settings.getByText(/One minute until your break/).innerText(), /Finish what you’re doing and get ready to rest/);
+  await shot(settings, "05-settings-voice");
+  for (const [index, minutes, clip] of [[0, 3, "three"], [1, 1, "one"], [2, 3, "chime"], [3, 1, "double-chime"]]) {
+    if (index === 2) {
+      await settings.locator("input[value=sound]").check();
+      assert.equal(await settings.evaluate(() => globalThis.previewAudio[1].paused), true);
+      await settings.getByText("Single chime", { exact: true }).waitFor();
+      await settings.getByText("Double chime", { exact: true }).waitFor();
+      await shot(settings, "05-settings-sound");
+    }
+    await settings.getByRole("button", { name: new RegExp(`Play preview, ${minutes} minute`) }).click();
+    await settings.waitForFunction((i) => globalThis.previewAudio[i]?.currentTime > 0, index);
+    const preview = await settings.evaluate(async (i) => {
+      const url = globalThis.previewAudio[i].currentSrc;
+      const playing = globalThis.previewAudio.filter((audio) => !audio.paused).length;
+      const response = await fetch(url);
+      const decoded = await new OfflineAudioContext(1, 1, 48_000).decodeAudioData(await response.arrayBuffer());
+      return { url, playing, duration: decoded.duration };
+    }, index);
+    assert.match(preview.url, new RegExp(`/assets/${clip}-[^/]+\\.ogg$`));
+    assert.equal(preview.playing, 1);
+    assert.ok(index < 2 ? preview.duration >= 4 && preview.duration <= 6
+      : Math.abs(preview.duration - (minutes === 3 ? 1 : 2)) < 0.15, JSON.stringify(preview));
+  }
+  await settings.getByRole("button", { name: "Stop preview" }).click();
+  assert.equal(await settings.evaluate(() => globalThis.previewAudio.every((element) => element.paused)), true);
+  await settings.locator("input[value=off]").check();
+  assert.equal(await settings.getByRole("button", { name: /Play preview/ }).count(), 0);
+  await settings.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await settings.evaluate(() => document.documentElement.scrollWidth), 390);
+  await settings.close();
+  assert.equal(await page.evaluate(() => localStorage.getItem("breaklock-demo-reminder-receipt")), null);
+  assert.equal((await readTimer(page)).endsAt, start.endsAt);
+  await page.getByRole("button", { name: "+5 min", exact: true }).click();
+  await page.waitForFunction((endsAt) => JSON.parse(localStorage.getItem("breaklock")).endsAt === endsAt, start.endsAt + 300_000);
 });

@@ -1,5 +1,3 @@
-#hosts { display: grid; gap: 7px; }
-
 #choice { display: grid; gap: 8px; }
 
 .choice { display: flex; gap: 8px; }
@@ -32,12 +30,4 @@ button:disabled { opacity: 0.55; cursor: default; }
 .popup:has(#setup:not([hidden])) details { margin-top: 4px; }
 
 #acknowledge-setup { height: auto; min-height: 44px; padding: 8px 12px; }
-.preset-options { display: flex; gap: 5px; flex-wrap: wrap; max-height: 112px; overflow: auto; }
-.preset-options button, .preset-form button { min-height: 32px; padding: 4px 7px; border: 1px solid var(--line); border-radius: 6px; background: white; color: var(--ink); cursor: pointer; }
-.preset-form { display: grid; gap: 7px; padding-top: 8px; }
-.preset-form label { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 6px; }
-.preset-form input, .preset-form select { width: 100%; min-width: 0; font: inherit; padding: 5px; border: 1px solid var(--line); border-radius: 4px; }
-#preset-status:empty { display: none; }
-.reminder-setting:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
-.reminder-setting select { min-height: 32px; border: 1px solid var(--line); border-radius: 4px; background: white; color: var(--ink); font: inherit; }
-.popup-tools { display: flex; gap: 8px; }
+#preset-status { color: #9f1239; }

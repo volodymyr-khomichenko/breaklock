@@ -6,13 +6,21 @@
     <title>Breaklock</title>
     <link rel="stylesheet" href="ui.css" />
     <link rel="stylesheet" href="popup.css" />
+    <link rel="stylesheet" href="navigation.css" />
   </head>
   <body class="popup">
     <main>
       <header class="brand">
         <img src="icons/icon32.png" alt="" width="28" height="28" />
-        Breaklock
-        <div><small>Pomodoro & Deep Work Timer</small></div>
+        <div>Breaklock<small>Pomodoro & Deep Work Timer</small></div>
+        <nav class="timer-nav" aria-label="Timer pages">
+          <a href="settings.html" target="_blank" rel="noopener" title="Settings" aria-label="Settings">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="white"/><circle cx="15" cy="17" r="2.5" fill="white"/></svg>
+          </a>
+          <a href="statistics.html" target="_blank" rel="noopener" title="Statistics" aria-label="Statistics">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M7 15v-4m5 4V5m5 10V8"/></svg>
+          </a>
+        </nav>
       </header>
       <section id="timer" class="panel timer">
         <p id="phase" class="phase">Ready to focus</p>
@@ -39,57 +47,15 @@
           </div>
         </div>
       </section>
-      <section id="minutes" class="panel settings">
-        <span class="label">Session settings</span>
-        <div class="row">
-          <span id="work-label">Work</span>
-          <div class="step">
-            <button id="work-dec" type="button" aria-label="Decrease work time">−</button>
-            <input id="work" type="number" inputmode="numeric" min="1" max="180" value="30" aria-labelledby="work-label" />
-            <span>min</span>
-            <button id="work-inc" type="button" aria-label="Increase work time">+</button>
-          </div>
-        </div>
-        <div class="row">
-          <span id="break-label">Rest</span>
-          <div class="step">
-            <button id="break-dec" type="button" aria-label="Decrease rest time">−</button>
-            <input id="break" type="number" inputmode="numeric" min="1" max="120" value="15" aria-labelledby="break-label" />
-            <span>min</span>
-            <button id="break-inc" type="button" aria-label="Increase rest time">+</button>
-          </div>
-        </div>
+      <section id="presets" class="panel preset-picker" hidden>
+        <header>
+          <label class="label" for="preset-choice">Focus presets</label>
+          <a href="settings.html#focus-presets" target="_blank" rel="noopener">Manage presets</a>
+        </header>
+        <select id="preset-choice" aria-describedby="preset-duration-label"></select>
+        <p id="preset-duration-label">Focus / Break duration</p>
+        <p id="preset-status" role="status" hidden></p>
       </section>
-      <section id="presets" class="panel" hidden aria-label="Session presets">
-        <div id="preset-options" class="preset-options"></div>
-        <details>
-          <summary>Manage presets</summary>
-          <form id="preset-form" class="preset-form">
-            <label>Preset <select name="preset"></select></label>
-            <label>Name <input name="title" required maxlength="48" /></label>
-            <label>Focus minutes <input name="focus" type="number" min="1" max="180" required /></label>
-            <label>Break minutes <input name="rest" type="number" min="1" max="120" required /></label>
-            <div class="choice"><button type="submit">Save preset</button><button id="delete-preset" type="button" hidden>Delete preset</button></div>
-          </form>
-        </details>
-        <p id="preset-status" class="hint" role="status"></p>
-      </section>
-      <details>
-        <summary id="host-count" class="host-count">Allowed websites (0)</summary>
-        <div class="hosts">
-          <div id="hosts"></div>
-          <p id="host-error" class="hint" role="status" hidden>Enter a valid hostname, IP address, or HTTP(S) URL.</p>
-          <button id="add-host" class="add" type="button">+ Add website</button>
-        </div>
-      </details>
-      <label id="reminder-settings" class="reminder-setting" hidden>
-        Focus reminder
-        <select id="reminder-mode" disabled>
-          <option value="off">Off</option>
-          <option value="voice">Voice reminders</option>
-          <option value="sound">Sound only</option>
-        </select>
-      </label>
       <section id="next" class="panel next" hidden>
         <p class="label">Next recovery block</p>
         <strong id="next-label">15-minute break</strong>
@@ -101,7 +67,6 @@
             <path d="M13 5h6v6M19 5l-10 10M19 13v6H5V5h6" />
           </svg>
         </button>
-        <button id="open-statistics" class="open-app" type="button" hidden>Statistics</button>
       </div>
       <footer class="footer">DEEP WORK. REAL BREAKS.</footer>
     </main>

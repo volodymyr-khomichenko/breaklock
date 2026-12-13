@@ -119,7 +119,7 @@ async function audioBrowser(t) {
         type: "acknowledge-setup", version: chrome.runtime.getManifest().version,
       }));
       await popup.reload();
-      await popup.getByRole("combobox", { name: "Focus reminder" }).waitFor();
+      await popup.locator("#phase").waitFor();
       return popup;
     } };
   };
@@ -143,6 +143,29 @@ async function watchPlayback(worker) {
   });
 }
 
+async function openSettings(popup) {
+  const settings = await popup.context().newPage();
+  await settings.goto(new URL("settings.html", popup.url()).href);
+  await settings.locator("[data-reminder]:enabled").waitFor();
+  return settings;
+}
+
+async function selectMode(popup, mode) {
+  const settings = await openSettings(popup);
+  const radio = settings.locator(`input[name=reminder][value=${mode}]`);
+  if (await radio.isChecked()) await radio.dispatchEvent("change");
+  else await radio.check();
+  await settings.getByText("Reminder preference saved.", { exact: true }).waitFor();
+  await settings.close();
+}
+
+async function savedMode(popup) {
+  const settings = await openSettings(popup);
+  const value = await settings.locator("input[name=reminder]:checked").inputValue();
+  await settings.close();
+  return value;
+}
+
 async function prepareCue(worker, popup, mode, minutes) {
   const { endsAt, due } = await worker.evaluate((threshold) => {
     const due = Date.now() + 3_000;
@@ -151,21 +174,20 @@ async function prepareCue(worker, popup, mode, minutes) {
       phase: "work", enabled: true, workMinutes: threshold + 1, endsAt,
     }).then(() => ({ endsAt, due }));
   }, minutes);
-  await popup.getByRole("combobox", { name: "Focus reminder" }).selectOption(mode);
-  await popup.locator("#reminder-mode:enabled").waitFor();
+  await selectMode(popup, mode);
   assert.equal(await worker.evaluate(async () => (await chrome.storage.local.get(["reminderMode"])).reminderMode), mode);
   const alarm = await worker.evaluate((name) => chrome.alarms.get(name), `focus-reminder-${minutes}`);
   assert.equal(alarm?.scheduledTime, mode === "off" ? undefined : due);
   return { endsAt, due };
 }
 
-test("native Chrome plays both voice cues and the chime with the popup closed", nativeOptions, async (t) => {
+test("native Chrome plays both voice cues and both sound patterns with the popup closed", nativeOptions, async (t) => {
   const launch = await audioBrowser(t);
   const { worker, context, openPopup } = await launch();
   await watchPlayback(worker);
   await worker.evaluate(() => chrome.windows.create({ url: "about:blank" }));
   await context.newPage();
-  for (const [mode, minutes] of [["sound", 1], ["voice", 3], ["voice", 1]]) {
+  for (const [mode, minutes] of [["sound", 3], ["sound", 1], ["voice", 3], ["voice", 1]]) {
     const popup = await openPopup();
     const { endsAt } = await prepareCue(worker, popup, mode, minutes);
     await popup.close();
@@ -186,7 +208,7 @@ test("native Chrome plays both voice cues and the chime with the popup closed", 
     }));
     assert.deepEqual(result, { receipt: { endsAt, minutes: [minutes], authorized: [minutes] }, contextCount: 1 });
   }
-  assert.equal(await worker.evaluate(() => globalThis.focusAudioResults.length), 3);
+  assert.equal(await worker.evaluate(() => globalThis.focusAudioResults.length), 4);
 });
 
 test("native Chrome stays silent by default, after Stop, and after restarting past a cue", nativeOptions, async (t) => {
@@ -194,7 +216,7 @@ test("native Chrome stays silent by default, after Stop, and after restarting pa
   const { context, worker, openPopup } = await launch();
   await watchPlayback(worker);
   let popup = await openPopup();
-  assert.equal(await popup.getByRole("combobox", { name: "Focus reminder" }).inputValue(), "off");
+  assert.equal(await savedMode(popup), "off");
   const silent = await prepareCue(worker, popup, "off", 1);
   const canceled = await prepareCue(worker, popup, "sound", 1);
   const stopped = await popup.evaluate(() => chrome.runtime.sendMessage({ type: "disable", takeBreak: false }));
@@ -211,7 +233,7 @@ test("native Chrome stays silent by default, after Stop, and after restarting pa
   await delay(expired.due - Date.now() + 9_000);
   const restarted = await launch();
   popup = await restarted.openPopup();
-  assert.equal(await popup.getByRole("combobox", { name: "Focus reminder" }).inputValue(), "voice");
+  assert.equal(await savedMode(popup), "voice");
   const state = await popup.evaluate(() => chrome.runtime.sendMessage({ type: "get" }));
   assert.equal(state.phase, "work");
   assert.equal(state.endsAt, expired.endsAt);
@@ -283,9 +305,7 @@ test("native Chrome extends once, moves reminders and the break, and persists th
     await chrome.storage.local.set({ phase: "work", endsAt, focusExtended: false, workMinutes: 1 });
     return endsAt;
   });
-  const sound = restored.getByRole("combobox", { name: "Focus reminder" });
-  await sound.selectOption("sound");
-  await restored.locator("#reminder-mode:enabled").waitFor();
+  await selectMode(restored, "sound");
   await restored.getByRole("button", { name: "+5 min", exact: true }).click();
   await delay(shortEnd - Date.now() + 250);
   const active = await restored.evaluate(() => chrome.runtime.sendMessage({ type: "get" }));
@@ -294,4 +314,129 @@ test("native Chrome extends once, moves reminders and the break, and persists th
   assert.equal(active.workMinutes, 1);
   assert.equal(await restarted.worker.evaluate(async () => (await chrome.alarms.get("focus-reminder-3")).scheduledTime),
     active.endsAt - 180_000);
+});
+
+test("native Chrome Settings plays all four bundled previews without overlapping or consuming reminders", nativeOptions, async (t) => {
+  const launch = await audioBrowser(t);
+  const { context, worker, openPopup } = await launch();
+  const popup = await openPopup();
+  const pageOpened = context.waitForEvent("page");
+  await popup.getByRole("link", { name: "Settings", exact: true }).click();
+  const settings = await pageOpened;
+  await settings.addInitScript(() => {
+    globalThis.previewAudio = [];
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      globalThis.previewAudio.push(this);
+      return play.call(this);
+    };
+  });
+  await settings.reload();
+  assert.equal(new URL(settings.url()).pathname, "/settings.html");
+  await settings.locator("[data-reminder]:enabled").waitFor();
+  assert.equal(await settings.getByRole("button", { name: /Play preview/ }).count(), 0);
+  await settings.locator("input[value=voice]").check();
+  await settings.getByText("Reminder preference saved.", { exact: true }).waitFor();
+  const start = await popup.evaluate(() => chrome.runtime.sendMessage({ type: "enable" }));
+  assert.equal(start.phase, "work");
+  const scheduled = () => worker.evaluate(async () => ({
+    alarm: (await chrome.alarms.get("focus-reminder-3")).scheduledTime,
+    receipt: (await chrome.storage.local.get("reminderReceipt")).reminderReceipt,
+  }));
+  const before = await scheduled();
+  assert.equal(before.alarm, start.endsAt - 180_000);
+
+  for (const [index, mode, minutes, clip, script] of [
+    [0, "voice", 3, "three", "Your break starts in three minutes. Start wrapping up your work."],
+    [1, "voice", 1, "one", "One minute until your break. Finish what you’re doing and get ready to rest."],
+    [2, "sound", 3, "chime", "Single chime"],
+    [3, "sound", 1, "double-chime", "Double chime"],
+  ]) {
+    if (index === 2) {
+      await settings.locator("input[value=sound]").check();
+      assert.equal(await settings.evaluate(() => globalThis.previewAudio[1].paused), true);
+    }
+    await settings.getByText(script, { exact: mode === "sound" }).waitFor();
+    await settings.getByRole("button", { name: new RegExp(`Play preview, ${minutes} minute`) }).click();
+    await settings.waitForFunction((i) => globalThis.previewAudio[i]?.currentTime > 0, index);
+    const audio = await settings.evaluate(async (i) => {
+      const url = globalThis.previewAudio[i].currentSrc;
+      const playing = globalThis.previewAudio.filter((element) => !element.paused).length;
+      const response = await fetch(url);
+      const decoded = await new OfflineAudioContext(1, 1, 48_000).decodeAudioData(await response.arrayBuffer());
+      return { path: new URL(url).pathname, playing, duration: decoded.duration };
+    }, index);
+    assert.equal(audio.path, `/audio/${clip}.ogg`);
+    assert.equal(audio.playing, 1);
+    assert.ok(mode === "voice" ? audio.duration >= 4 && audio.duration <= 6
+      : Math.abs(audio.duration - (minutes === 3 ? 1 : 2)) < 0.15, JSON.stringify(audio));
+  }
+  await settings.getByRole("button", { name: "Stop preview" }).click();
+  assert.equal(await settings.evaluate(() => globalThis.previewAudio.every((audio) => audio.paused)), true);
+  await settings.getByRole("button", { name: /Play preview, 1 minute/ }).click();
+  await settings.waitForFunction(() => globalThis.previewAudio[4]?.currentTime > 0);
+  await settings.locator("input[value=off]").check();
+  assert.equal(await settings.getByRole("button", { name: /Play preview/ }).count(), 0);
+  assert.equal(await settings.evaluate(() => globalThis.previewAudio[4].paused), true);
+  await settings.getByText("Reminder preference saved.", { exact: true }).waitFor();
+  await settings.locator("input[value=voice]").check();
+  await settings.getByText("Reminder preference saved.", { exact: true }).waitFor();
+  assert.deepEqual(await scheduled(), before);
+
+  const statisticsOpened = context.waitForEvent("page");
+  await popup.getByRole("link", { name: "Statistics", exact: true }).click();
+  const statistics = await statisticsOpened;
+  await statistics.getByRole("heading", { name: "Statistics", exact: true }).waitFor();
+  assert.equal(new URL(statistics.url()).pathname, "/statistics.html");
+  await statistics.close();
+  await settings.close();
+  const time = await popup.evaluate(() => chrome.runtime.sendMessage({ type: "get" }));
+  assert.equal(time.endsAt, start.endsAt);
+  assert.equal(time.phase, "work");
+});
+
+test("native Chrome preset dropdown applies saved and custom durations without interrupting work", nativeOptions, async (t) => {
+  const launch = await audioBrowser(t);
+  const { context, openPopup } = await launch();
+  const popup = await openPopup();
+  const chooser = popup.getByRole("combobox", { name: "Focus presets" });
+  await chooser.getByText("Default — 30 / 15 min", { exact: true }).waitFor({ state: "attached" });
+  assert.equal(await chooser.inputValue(), "@default");
+  assert.equal(await popup.locator("body").evaluate((body) => body.getBoundingClientRect().width), 320);
+  await chooser.selectOption("balanced");
+  await popup.getByText("45:00", { exact: true }).waitFor();
+  assert.equal((await popup.evaluate(() => chrome.runtime.sendMessage({ type: "get" }))).breakMinutes, 15);
+
+  const settingsOpened = context.waitForEvent("page");
+  await popup.getByRole("link", { name: "Manage presets", exact: true }).click();
+  const settings = await settingsOpened;
+  await settings.getByRole("heading", { name: "Settings", exact: true }).waitFor();
+  assert.equal(new URL(settings.url()).hash, "#focus-presets");
+  const manual = settings.locator("[data-manual]");
+  await manual.getByRole("spinbutton", { name: "Focus minutes" }).fill("24");
+  await manual.getByRole("spinbutton", { name: "Focus minutes" }).blur();
+  await popup.getByText("24:00", { exact: true }).waitFor();
+  assert.equal(await chooser.inputValue(), "@custom");
+  await settings.getByRole("button", { name: "+ Add preset", exact: true }).click();
+  const form = settings.locator("[data-editor]");
+  await form.getByRole("textbox", { name: "Preset name" }).fill("Writing");
+  await form.getByRole("spinbutton", { name: "Focus minutes" }).fill("37");
+  await form.getByRole("spinbutton", { name: "Break minutes" }).fill("8");
+  await form.getByRole("button", { name: "Save preset", exact: true }).click();
+  await settings.getByText("Preset saved.", { exact: true }).waitFor();
+  await chooser.selectOption({ label: "Writing — 37 / 8 min" });
+  await popup.getByText("37:00", { exact: true }).waitFor();
+  await chooser.selectOption("@custom");
+  await popup.getByText("24:00", { exact: true }).waitFor();
+  await popup.getByRole("button", { name: "Start session", exact: true }).click();
+  await popup.getByText("Focus session", { exact: true }).waitFor();
+  assert.equal(await chooser.isVisible(), false);
+  await settings.getByText("Stop the session to change durations or presets.", { exact: true }).waitFor();
+  assert.equal(await manual.getByRole("spinbutton", { name: "Focus minutes" }).isDisabled(), true);
+  const active = await popup.evaluate(() => chrome.runtime.sendMessage({ type: "get" }));
+  await settings.close();
+  await popup.reload();
+  const retained = await popup.evaluate(() => chrome.runtime.sendMessage({ type: "get" }));
+  assert.equal(retained.endsAt, active.endsAt);
+  assert.equal(retained.workMinutes, 24);
 });

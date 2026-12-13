@@ -39,6 +39,9 @@ async function openPage(browser, send, savedDemo = null) {
         void globalThis.breaklockTestReply(command).then(callback);
       },
     } });
+    if (!chrome.storage) Object.defineProperty(chrome, "storage", { value: {
+      onChanged: { addListener() {}, removeListener() {} },
+    } });
   }, savedDemo);
   return page;
 }
@@ -168,6 +171,8 @@ test("both setup surfaces explain manual reload and show invalid allowlist feedb
         savedLists += 1;
         state = { ...state, allowHosts: normalizeHosts(command.allowHosts) };
       }
+      if (command.type === "presets-get") return { presets: [] };
+      if (command.type === "reminder-get") return { mode: "off" };
       return state;
     });
     if (popup) {
@@ -184,8 +189,11 @@ test("both setup surfaces explain manual reload and show invalid allowlist feedb
     await notice.waitFor({ state: "hidden" });
     assert.equal(await page.getByRole("button", { name: "Start session" }).isVisible(), true);
     assert.equal(acknowledged, 1);
-    await page.getByText("Allowed websites (0)", { exact: true }).click();
-    const input = page.getByRole("textbox", { name: popup ? "Allowed site 1" : "Allowed website 1" });
+    const settings = page.getByRole("link", { name: "Settings", exact: true });
+    assert.equal(await settings.getAttribute("target"), "_blank");
+    await page.goto(new URL(await settings.getAttribute("href"), page.url()).href);
+    await page.getByText("Allowed websites (0)", { exact: true }).waitFor();
+    const input = page.getByRole("textbox", { name: "Allowed website 1" });
     await input.fill("bad host");
     await input.press("Enter");
     await page.getByText("Enter a valid hostname, IP address, or HTTP(S) URL.", { exact: true }).waitFor();

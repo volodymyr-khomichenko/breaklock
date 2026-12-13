@@ -8,19 +8,16 @@ import {
   FOCUS_EXTENSION_MINUTES,
   formatRemaining,
   hostAllowed,
-  MAX_HOSTS,
   normalize,
-  normalizeHost,
-  setHosts,
   setMinutes,
   type PhaseState,
 } from "@/lib/breaklock";
 import { sendToExtension, type ExtensionState } from "@/lib/extension-link";
 import { BreakScreen } from "@/components/break-screen";
-import { DemoPresets } from "@/components/demo-presets";
-import { DemoStatistics } from "@/components/demo-statistics";
-import { createDemoTimer, readDemoTimer, type DemoReminderMode, type DemoStatistics as StatisticsData } from "@/lib/demo-timer";
-import { reminderMode } from "../../extension/reminders.js";
+import { createDemoTimer, readDemoTimer, writeDemoStorage } from "@/lib/demo-timer";
+import { demoPresetsKey, demoPresetChoiceKey, readDemoPresets } from "@/lib/demo-settings";
+import { CUSTOM_PRESET_ID, presetLabel, presetOptions, presetSelection, type PresetChoice } from "../../extension/presets.js";
+import navigationCss from "../../extension/navigation.css?inline";
 import { progressPercent, unlockLabel, type BreakSet } from "../../extension/break-sets.js";
 import { mountWelcome, welcomeMarkup } from "../../extension/welcome-view.js";
 import welcomeCss from "../../extension/welcome.css?inline";
@@ -126,17 +123,11 @@ function WelcomeDemo() {
 function Timer({ companion, standalone = false }: { companion: boolean; standalone?: boolean }) {
   const [state, setState] = useState<PhaseState>(() => normalize(undefined));
   const [now, setNow] = useState(0);
-  const [dirty, setDirty] = useState(false);
-  const [workDraft, setWorkDraft] = useState<string | null>(null);
-  const [breakDraft, setBreakDraft] = useState<string | null>(null);
-  const [allowDrafts, setAllowDrafts] = useState<string[] | null>(null);
-  const [invalidHosts, setInvalidHosts] = useState(false);
   const [asking, setAsking] = useState(false);
   const [breakSet, setBreakSet] = useState<BreakSet | null>(null);
   const [review, setReview] = useState<string | null>(null);
-  const [statistics, setStatistics] = useState<StatisticsData | null>(null);
-  const [showStatistics, setShowStatistics] = useState(false);
-  const [mode, setMode] = useState<DemoReminderMode>("off");
+  const [presetData, setPresetData] = useState<ReturnType<typeof readDemoPresets>>({ presets: [], choice: null });
+  const [remoteChoice, setRemoteChoice] = useState<PresetChoice | null>(null);
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [setupRequiredVersion, setSetupRequiredVersion] = useState<string | null>(null);
   const [link, setLink] = useState<"unknown" | "on" | "off" | "lost">("unknown");
@@ -182,13 +173,11 @@ function Timer({ companion, standalone = false }: { companion: boolean; standalo
           setNow(Date.now());
           return;
         }
-        demoTimer.current = createDemoTimer(({ timer, now, set, review, statistics, mode }) => {
+        demoTimer.current = createDemoTimer(({ timer, now, set, review }) => {
           setState(timer);
           setNow(now);
           setBreakSet(set);
           setReview(review);
-          setStatistics(statistics);
-          setMode(mode);
         }, () => setAudioBlocked(true));
         demoTimer.current.tick();
       }
@@ -233,52 +222,53 @@ function Timer({ companion, standalone = false }: { companion: boolean; standalo
     };
   }, [companion, showRemote, standalone]);
 
+  useEffect(() => { setAsking(false); }, [state.phase]);
+
   useEffect(() => {
-    setDirty(false);
-    setAsking(false);
-  }, [state.phase]);
+    if (!demo) return;
+    const refresh = () => setPresetData(readDemoPresets());
+    refresh();
+    window.addEventListener("focus", refresh);
+    const storage = (event: StorageEvent) => {
+      if (event.key === demoPresetsKey || event.key === demoPresetChoiceKey) refresh();
+    };
+    window.addEventListener("storage", storage);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("storage", storage);
+    };
+  }, [demo]);
 
-  function sendSettings(next: PhaseState) {
-    void sendToExtension({
-      type: "settings",
-      workMinutes: next.workMinutes,
-      breakMinutes: next.breakMinutes,
-      allowHosts: next.allowHosts,
-    }).then((remote) => {
-      if (remote) showRemote(remote);
-    });
-  }
+  const presets = demo ? presetData.presets : [];
+  const savedChoice = demo ? presetData.choice : remoteChoice;
+  const choices = presetOptions(state, presets, savedChoice);
 
-  function persist(update: (state: PhaseState) => PhaseState) {
-    if (demoTimer.current) demoTimer.current.change(update);
-    else if (linkedRef.current) {
-      const next = update(catchUp(state, Date.now()));
-      setState(next);
-      sendSettings(next);
+  function applyPreset(id: string) {
+    if (state.phase !== "off") return;
+    const existing = demo ? readDemoPresets() : { presets, choice: savedChoice };
+    const selection = presetSelection(demo ? readDemoTimer(state) : state, existing.presets, existing.choice, id);
+    if (!selection && id === CUSTOM_PRESET_ID) {
+      window.open(`/settings${demo ? "" : "?app=1"}#manual-duration`, "_blank", "noopener");
+      return;
     }
-  }
-
-  function saveAllowedHosts(drafts: string[]) {
-    const invalid = drafts.some((value) => value.trim() !== "" && !normalizeHost(value));
-    setInvalidHosts(invalid);
-    setAllowDrafts(invalid ? drafts : null);
-    if (!invalid) persist((current) => setHosts(current, drafts));
-  }
-
-  function step(kind: "work" | "break", delta: number) {
-    if (state.phase === "break") return;
-    if (kind === "work") setWorkDraft(null);
-    else setBreakDraft(null);
-    persist((current) => setMinutes(current, kind, (kind === "work" ? current.workMinutes : current.breakMinutes) + delta));
-    if (state.phase === "work") setDirty(true);
-  }
-
-  function commitDraft(kind: "work" | "break", raw: string) {
-    if (kind === "work") setWorkDraft(null);
-    else setBreakDraft(null);
-    if (raw.trim() === "") return;
-    persist((current) => setMinutes(current, kind, raw));
-    if (state.phase === "work") setDirty(true);
+    if (!selection) return;
+    if (demoTimer.current) {
+      demoTimer.current.change((current) => {
+        if (current.phase !== "off") return current;
+        const saved = readDemoPresets();
+        const next = presetSelection(current, saved.presets, saved.choice, id);
+        if (!next) return current;
+        writeDemoStorage(demoPresetChoiceKey, next.choice);
+        setPresetData({ presets: saved.presets, choice: next.choice });
+        return { ...current, ...next.durations };
+      });
+    } else if (link === "on") {
+      void sendToExtension({ type: "settings", ...selection.durations }).then((remote) => {
+        if (!remote) return;
+        setRemoteChoice(selection.choice);
+        showRemote(remote);
+      });
+    }
   }
 
   function toggle() {
@@ -342,7 +332,6 @@ function Timer({ companion, standalone = false }: { companion: boolean; standalo
       : state.endsAt - now;
   const time = formatRemaining(displayMs);
   const pageHost = typeof window === "undefined" ? "" : window.location.hostname;
-  const hosts = allowDrafts ?? (state.allowHosts.length ? state.allowHosts : [""]);
   const allowed = locked && hostAllowed(pageHost, state.allowHosts);
   const running = state.phase !== "off";
   const slogan =
@@ -353,9 +342,7 @@ function Timer({ companion, standalone = false }: { companion: boolean; standalo
         ? `Closed, except ${state.allowHosts.join(", ")}.`
         : "Tabs stay closed until the time is up.")
     : state.phase === "work"
-      ? dirty
-        ? "The new time starts with the next block."
-        : "Protect your time from distractions."
+      ? "Protect your time from distractions."
       : `${state.workMinutes} minutes of focus. ${state.breakMinutes} minutes of recovery.`;
   const progress =
     !running || state.endsAt == null || now === 0
@@ -368,21 +355,23 @@ function Timer({ companion, standalone = false }: { companion: boolean; standalo
   if (locked && !allowed && state.endsAt != null && now > 0) {
     return <BreakScreen set={breakSet} endsAt={state.endsAt} breakMinutes={state.breakMinutes} now={now} demo={demo} review={review} />;
   }
-  if (demo && showStatistics) {
-    return <DemoStatistics data={statistics} now={now} close={() => setShowStatistics(false)} clear={() => demoTimer.current?.clear()} />;
-  }
-
   const setupPending = link === "on" && !running && setupRequiredVersion;
   const session = (
     <>
-      <style>{sessionCss}</style>
+      <style>{sessionCss + navigationCss}</style>
       <div className={companion ? "session-root app" : "session-root"}>
         <header className="brand">
           <img src="/brand/logo-mark.svg" alt="" />
-          Breaklock
-          <div>
-            <small>Pomodoro & Deep Work Timer</small>
-          </div>
+          <div>Breaklock<small>Pomodoro & Deep Work Timer</small></div>
+          {link === "on" || demo ? <nav className="timer-nav" aria-label="Timer pages">
+            <a href={demo ? "/settings" : "/settings?app=1"} target="_blank" rel="noopener" title="Settings" aria-label="Settings">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="white"/><circle cx="15" cy="17" r="2.5" fill="white"/></svg>
+            </a>
+            {demo && <a href="/statistics" target="_blank" rel="noopener" title="Statistics" aria-label="Statistics"
+              onClick={() => demoTimer.current?.flush()}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M7 15v-4m5 4V5m5 10V8"/></svg>
+            </a>}
+          </nav> : null}
         </header>
         <section className={running ? "panel timer live" : "panel timer"}>
           <p className="phase">{locked ? "Break" : state.phase === "work" ? "Focus session" : "Ready to focus"}</p>
@@ -444,134 +433,20 @@ function Timer({ companion, standalone = false }: { companion: boolean; standalo
             <p className="hint" role="status">The extension did not confirm the start. Try again when it is connected.</p>
           ) : null}
         </section>
-        {state.phase === "off" ? (
-          <section className="panel settings">
-            <span className="label">Session settings</span>
-            <MinuteRow
-              label="Work"
-              value={workDraft ?? String(state.workMinutes)}
-              min={1}
-              max={180}
-              decLabel="Decrease work time"
-              incLabel="Increase work time"
-              onDraft={setWorkDraft}
-              onCommit={(raw) => commitDraft("work", raw)}
-              onStep={(delta) => step("work", delta)}
-              disabled={locked}
-            />
-            <MinuteRow
-              label="Rest"
-              value={breakDraft ?? String(state.breakMinutes)}
-              min={1}
-              max={120}
-              decLabel="Decrease rest time"
-              incLabel="Increase rest time"
-              onDraft={setBreakDraft}
-              onCommit={(raw) => commitDraft("break", raw)}
-              onStep={(delta) => step("break", delta)}
-              disabled={locked}
-            />
+        {!running && !setupPending && canStart ? (
+          <section className="panel preset-picker">
+            <header>
+              <label className="label" htmlFor="preset-choice">Focus presets</label>
+              {demo && <a href="/settings#focus-presets" target="_blank" rel="noopener">Manage presets</a>}
+            </header>
+            <select id="preset-choice" aria-describedby="preset-duration-label" value={choices.id}
+              onChange={(event) => applyPreset(event.target.value)}>
+              {choices.options.map((option) => <option key={option.id} value={option.id}>{presetLabel(option)}</option>)}
+            </select>
+            <p id="preset-duration-label">Focus / Break duration</p>
           </section>
         ) : null}
-        {demo && state.phase === "off" && <DemoPresets apply={(preset) => persist((current) =>
-          current.phase === "off" ? { ...current, workMinutes: preset.workMinutes, breakMinutes: preset.breakMinutes } : current
-        )} />}
-        {demo && <section className="panel demo-tools">
-          <label className="reminder-setting">Focus reminder{" "}
-            <select value={mode} onChange={(event) => {
-              setAudioBlocked(false);
-              demoTimer.current?.setMode(reminderMode(event.target.value));
-            }}>
-              <option value="off">Off</option>
-              <option value="voice">Voice</option>
-              <option value="sound">Sound</option>
-            </select>
-          </label>
-          <p className="note">Keep this tab open for reminders. Your browser may block or delay audio, especially in background tabs.</p>
-          {audioBlocked && <p className="note" role="status">Your browser blocked reminder audio. Check this tab’s sound settings.</p>}
-          <button type="button" className="secondary" onClick={() => {
-            demoTimer.current?.flush();
-            setShowStatistics(true);
-          }}>Statistics</button>
-        </section>}
-        <details>
-          <summary className="host-count">Allowed websites ({state.allowHosts.length})</summary>
-          <div className="hosts" data-hosts>
-            {hosts.map((value, index) => (
-              <div key={index} className="host">
-                <input
-                  aria-label={`Allowed website ${index + 1}`}
-                  aria-invalid={invalidHosts && value.trim() !== "" && !normalizeHost(value)}
-                  aria-describedby="host-error"
-                  placeholder="spotify.com"
-                  spellCheck={false}
-                  autoComplete="off"
-                  disabled={locked}
-                  value={value}
-                  onChange={(event) => {
-                    const next = [...hosts];
-                    next[index] = event.target.value;
-                    setAllowDrafts(next);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      event.currentTarget.blur();
-                    }
-                  }}
-                  onBlur={(event) => {
-                    const root = event.currentTarget.closest("[data-hosts]");
-                    const next = event.relatedTarget;
-                    if (root && next instanceof Node && root.contains(next)) return;
-                    const current = root
-                      ? [...root.querySelectorAll("input")].map((input) => input.value)
-                      : hosts;
-                    saveAllowedHosts(current);
-                  }}
-                />
-                {value.trim() ? (
-                  <button
-                    type="button"
-                    aria-label="Remove website"
-                    disabled={locked}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={(event) => {
-                      const root = event.currentTarget.closest("[data-hosts]");
-                      const current = root
-                        ? [...root.querySelectorAll("input")].map((input) => input.value)
-                        : hosts;
-                      current.splice(index, 1);
-                      saveAllowedHosts(current);
-                    }}
-                  >
-                    ×
-                  </button>
-                ) : null}
-              </div>
-            ))}
-            {hosts.length < MAX_HOSTS ? (
-              <button
-                type="button"
-                className="add"
-                disabled={locked || hosts.some((value) => value.trim() === "")}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={(event) => {
-                  const root = event.currentTarget.closest("[data-hosts]");
-                  const current = root
-                    ? [...root.querySelectorAll("input")].map((input) => input.value)
-                    : hosts;
-                  if (current.some((value) => value.trim() === "")) return;
-                  setAllowDrafts([...current, ""]);
-                }}
-              >
-                + Add website
-              </button>
-            ) : null}
-            <p id="host-error" className="hint" role="status" hidden={!invalidHosts}>
-              Enter a valid hostname, IP address, or HTTP(S) URL.
-            </p>
-          </div>
-        </details>
+        {audioBlocked && demo && <p className="note" role="status">Your browser blocked reminder audio. Check this tab’s sound settings.</p>}
         <section className="panel next" hidden={state.phase !== "work"}>
           <p className="label">Next recovery block</p>
           <strong>{state.breakMinutes}-minute break</strong>
@@ -589,53 +464,4 @@ function Timer({ companion, standalone = false }: { companion: boolean; standalo
   );
 
   return <div className="app-page">{session}</div>;
-}
-
-function MinuteRow({
-  label,
-  value,
-  min,
-  max,
-  decLabel,
-  incLabel,
-  onDraft,
-  onCommit,
-  onStep,
-  disabled,
-}: {
-  label: string;
-  value: string;
-  min: number;
-  max: number;
-  decLabel: string;
-  incLabel: string;
-  onDraft: (value: string) => void;
-  onCommit: (value: string) => void;
-  onStep: (delta: number) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <div className="row">
-      <span>{label}</span>
-      <div className="step">
-        <button type="button" aria-label={decLabel} onClick={() => onStep(-1)} disabled={disabled}>
-          −
-        </button>
-        <input
-          aria-label={`${label} minutes`}
-          inputMode="numeric"
-          min={min}
-          max={max}
-          value={value}
-          disabled={disabled}
-          onChange={(event) => onDraft(event.target.value)}
-          onBlur={(event) => onCommit(event.target.value)}
-        />
-        <span>min</span>
-        <button type="button" aria-label={incLabel} onClick={() => onStep(1)} disabled={disabled}>
-          +
-        </button>
-      </div>
-    </div>
-  );
 }

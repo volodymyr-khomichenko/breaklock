@@ -111,5 +111,5 @@ test("skip opens the existing demo without creating a focus session", { timeout:
   await page.waitForURL((url) => ["1", '"1"'].includes(url.searchParams.get("demo")));
   await page.getByRole("button", { name: "Start session", exact: true }).waitFor();
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("breaklock"))?.enabled), undefined);
-  assert.equal(await page.getByRole("button", { name: "Statistics", exact: true }).isVisible(), true);
+  assert.equal(await page.getByRole("link", { name: "Statistics", exact: true }).isVisible(), true);
 });

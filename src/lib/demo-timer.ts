@@ -2,14 +2,13 @@ import { catchUp, normalize, type PhaseState } from "./breaklock";
 import { applyRotation, snapshotSet, type BreakSet } from "../../extension/break-sets.js";
 import { observeStatistics, type Statistics } from "../../extension/statistics.js";
 import { reminderDeadline, reminderMode, type ReminderMode } from "../../extension/reminders.js";
+import { reminderClip } from "../../extension/reminder-clips.js";
 import { reviewMessage, rotateReview, type ReviewRotation } from "../../extension/reviews.js";
-import chime from "../../extension/audio/chime.ogg?url";
-import one from "../../extension/audio/one.ogg?url";
-import three from "../../extension/audio/three.ogg?url";
+import { demoAudioUrl } from "./demo-audio";
 
 const timerKey = "breaklock";
-const statisticsKey = "breaklock-demo-statistics";
-const modeKey = "breaklock-demo-reminder-mode";
+export const statisticsKey = "breaklock-demo-statistics";
+export const modeKey = "breaklock-demo-reminder-mode";
 const receiptKey = "breaklock-demo-reminder-receipt";
 
 export type DemoStatistics = Statistics;
@@ -97,7 +96,7 @@ export function createDemoTimer(publish: (snapshot: DemoSnapshot) => void, audio
           if (due === null || observed.at >= due || now < due || now > due + 8_000 || receipt.minutes.includes(minutes)) continue;
           receipt.minutes.push(minutes);
           writeDemoStorage(receiptKey, receipt);
-          audio = new Audio(mode === "sound" ? chime : minutes === 3 ? three : one);
+          audio = new Audio(demoAudioUrl(reminderClip(mode, minutes)));
           void audio.play().catch(() => { if (!closed) audioBlocked(); });
         }
       }
