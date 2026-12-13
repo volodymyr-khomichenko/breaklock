@@ -181,24 +181,16 @@ test("real Chrome update preserves the active timer and existing data without op
   const manifestFile = join(fixture.ext, "manifest.json");
   const manifest = JSON.parse(await readFile(manifestFile, "utf8"));
   await writeFile(manifestFile, JSON.stringify({ ...manifest, version: "1.4.1" }));
-  const reloader = await fixture.openPopup();
-  await reloader.evaluate(() => { setTimeout(() => chrome.runtime.reload(), 100); });
-  // Playwright can retain the original Worker object across extension reloads.
-  // Open its popup again and let Chrome report the running manifest version.
-  const popup = await fixture.context.newPage();
-  const deadline = Date.now() + 7_000;
-  let installedVersion;
-  while (Date.now() < deadline) {
-    try {
-      await popup.goto(fixture.popupUrl, { timeout: 1_500 });
-      installedVersion = await popup.evaluate(() => globalThis.chrome?.runtime?.getManifest?.()?.version);
-      if (installedVersion === "1.4.1") break;
-    } catch {
-      // Chrome can temporarily reject navigation while reloading the extension.
-    }
-    await delay(100);
-  }
-  assert.equal(installedVersion, "1.4.1");
+  const manager = await fixture.context.newPage();
+  await manager.goto("chrome://extensions/");
+  const developerMode = manager.locator("extensions-toolbar #devMode");
+  await developerMode.waitFor();
+  if (!(await developerMode.evaluate((toggle) => toggle.checked))) await developerMode.click();
+  const item = manager.locator(`extensions-item[id="${id}"]`);
+  await item.locator("#dev-reload-button").click();
+  await item.getByText("1.4.1", { exact: true }).waitFor();
+  const popup = await fixture.openPopup();
+  assert.equal(await popup.evaluate(() => chrome.runtime.getManifest().version), "1.4.1");
   assert.equal(new URL(popup.url()).hostname, id);
   console.log("Chrome reloaded the unpacked extension after the version change.");
   const upgraded = await stateFrom(popup);
