@@ -73,6 +73,23 @@ async function profileFixture(t) {
 
 const stateFrom = (page) => bounded(page.evaluate(() => chrome.runtime.sendMessage({ type: "get" })), "reading timer state");
 
+async function stopWorker(context, page, worker) {
+  const cdp = await context.newCDPSession(page);
+  try {
+    await cdp.send("ServiceWorker.enable");
+    await cdp.send("ServiceWorker.stopAllWorkers");
+    const deadline = Date.now() + 6_000;
+    while (Date.now() < deadline) {
+      const { targetInfos } = await cdp.send("Target.getTargets");
+      if (targetInfos.every((target) => target.url !== worker.url())) return;
+      await delay(50);
+    }
+    assert.fail("Chrome did not stop the MV3 worker.");
+  } finally {
+    await cdp.detach();
+  }
+}
+
 test("real MV3 first install, Skip, pin states, Start, and service worker restart", nativeOptions, async (t) => {
   const fixture = await profileFixture(t);
   console.log("Launching Chrome with a fresh profile.");
@@ -135,27 +152,11 @@ test("real MV3 first install, Skip, pin states, Start, and service worker restar
 
   console.log("Stopping the service worker while no popup is polling it.");
   await popup.goto(new URL("icons/icon32.png", worker.url()).href);
-  const control = await fixture.context.newPage();
-  const cdp = await fixture.context.newCDPSession(control);
-  try {
-    await cdp.send("ServiceWorker.enable");
-    await cdp.send("ServiceWorker.stopAllWorkers");
-    const deadline = Date.now() + 6_000;
-    while (Date.now() < deadline) {
-      const { targetInfos } = await cdp.send("Target.getTargets");
-      if (targetInfos.every((target) => target.url !== worker.url())) break;
-      await delay(50);
-    }
-    const { targetInfos } = await cdp.send("Target.getTargets");
-    assert.ok(targetInfos.every((target) => target.url !== worker.url()), "MV3 worker stopped");
-    console.log("Chrome confirmed that the service worker stopped.");
-    await popup.goto(fixture.popupUrl);
-    assert.equal((await stateFrom(popup)).endsAt, active.endsAt);
-    assert.deepEqual(fixture.welcomePages(), []);
-  } finally {
-    await cdp.detach();
-    await control.close();
-  }
+  await stopWorker(fixture.context, popup, worker);
+  console.log("Chrome confirmed that the service worker stopped.");
+  await popup.goto(fixture.popupUrl);
+  assert.equal((await stateFrom(popup)).endsAt, active.endsAt);
+  assert.deepEqual(fixture.welcomePages(), []);
   console.log("The service worker resumed the existing timer without opening welcome.");
   await popup.close();
 });
@@ -165,6 +166,10 @@ test("real Chrome update preserves the active timer and existing data without op
   const worker = await fixture.launch();
   const id = new URL(worker.url()).hostname;
   await (await fixture.firstWelcome()).close();
+  const seed = await fixture.context.newPage();
+  await seed.goto(new URL("icons/icon32.png", worker.url()).href);
+  // Seed existing data while the old worker's statistics cache is dormant.
+  await stopWorker(fixture.context, seed, worker);
   const retained = {
     allowHosts: ["allowed.example"], reminderMode: "sound",
     presets: [{ id: "custom", name: "Writing", workMinutes: 32, breakMinutes: 8 }],
@@ -172,11 +177,13 @@ test("real Chrome update preserves the active timer and existing data without op
   const endsAt = Date.now() + 24 * 60_000;
   const day = new Date().toISOString().slice(0, 10);
   const history = { [day]: { focusMs: 600_000, breakMs: 120_000, focusCount: 1, breakCount: 1 } };
-  await bounded(worker.evaluate(({ data, days, deadline }) => chrome.storage.local.set({
+  await bounded(seed.evaluate(({ data, days, deadline }) => chrome.storage.local.set({
     ...data, enabled: true, phase: "work", workMinutes: 24, breakMinutes: 6, endsAt: deadline,
     setupAcknowledgedVersion: chrome.runtime.getManifest().version,
     welcomeOpened: false, statistics: { days, cursor: null },
   }), { data: retained, days: history, deadline: endsAt }), "saving the existing installation");
+  assert.deepEqual(await seed.evaluate(async () => (await chrome.storage.local.get(["statistics"])).statistics.days), history);
+  await seed.close();
   console.log("Saved an existing work session and user data before updating.");
   const manifestFile = join(fixture.ext, "manifest.json");
   const manifest = JSON.parse(await readFile(manifestFile, "utf8"));
