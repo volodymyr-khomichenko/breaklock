@@ -36,6 +36,7 @@ export function writeDemoStorage(key: string, value: unknown) {
 
 type DemoSnapshot = {
   timer: PhaseState;
+  now: number;
   statistics: DemoStatistics | null;
   set: BreakSet | null;
   review: string | null;
@@ -110,7 +111,7 @@ export function createDemoTimer(publish: (snapshot: DemoSnapshot) => void, audio
         if (priorReview?.breakId !== nextReview.breakId) writeDemoStorage("breaklock-demo-review", nextReview);
         review = reviewMessage(nextReview);
       }
-      publish({ timer, statistics: stats, set, review, mode });
+      publish({ timer, now, statistics: stats, set, review, mode });
     };
     // A shared origin lock keeps simultaneous tabs from double-counting a phase or playing a cue twice.
     if (navigator.locks) void navigator.locks.request(timerKey, run).catch(() => undefined);

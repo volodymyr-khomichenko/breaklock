@@ -117,6 +117,7 @@ test("demo records observed timer activity and rotates the break, activities, an
   await page.getByRole("button", { name: "Start session" }).click();
   const extend = page.getByRole("button", { name: "+5 min", exact: true });
   await extend.waitFor();
+  assert.match(await page.locator(".timer .time").innerText(), /^(01:00|00:5\d)$/);
   await shot(page, "03a-extend-focus");
   const started = await readTimer(page);
   await page.clock.setSystemTime(started.endsAt - 30_000);

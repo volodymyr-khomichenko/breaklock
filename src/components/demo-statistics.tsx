@@ -11,6 +11,7 @@ function duration(ms: number) {
 }
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+const actionsCss = ".demo-statistics .choice{display:flex;flex-wrap:wrap;gap:8px}.demo-statistics .choice button{padding:5px 8px}";
 
 export function DemoStatistics({ data, now, close, clear }: {
   data: StatisticsData | null;
@@ -27,7 +28,7 @@ export function DemoStatistics({ data, now, close, clear }: {
   const empty = max === 0 && rows.every((row) => !row.focusCount && !row.breakCount);
   return (
     <>
-      <style>{uiCss + statisticsCss}</style>
+      <style>{uiCss + statisticsCss + actionsCss}</style>
       <main className="demo-statistics">
         <header className="brand"><img src="/brand/logo-mark.svg" alt="" />Breaklock</header>
         <div><h1>Statistics</h1><p className="note">Recorded demo timer activity in this browser.</p></div>

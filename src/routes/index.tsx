@@ -139,8 +139,9 @@ function Timer({ companion }: { companion: boolean }) {
           setNow(Date.now());
           return;
         }
-        demoTimer.current = createDemoTimer(({ timer, set, review, statistics, mode }) => {
+        demoTimer.current = createDemoTimer(({ timer, now, set, review, statistics, mode }) => {
           setState(timer);
+          setNow(now);
           setBreakSet(set);
           setReview(review);
           setStatistics(statistics);
@@ -151,10 +152,13 @@ function Timer({ companion }: { companion: boolean }) {
       setNow(Date.now());
     });
     const tick = window.setInterval(() => {
+      if (demoTimer.current) {
+        demoTimer.current.tick();
+        return;
+      }
       const t = Date.now();
       setNow(t);
-      if (demoTimer.current) demoTimer.current.tick();
-      else if (linkedRef.current) setState((prev) => catchUp(prev, t));
+      if (linkedRef.current) setState((prev) => catchUp(prev, t));
     }, 250);
     const poll = window.setInterval(() => {
       if (checking || startInFlight.current || extendInFlight.current) return;
