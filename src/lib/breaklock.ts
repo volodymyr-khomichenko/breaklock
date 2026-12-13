@@ -1,5 +1,6 @@
 export {
   MAX_HOSTS,
+  LIMITS,
   catchUp,
   disable,
   enable,

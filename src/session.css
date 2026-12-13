@@ -8,3 +8,13 @@
 .session-root .ask{margin:0;text-align:center;font-size:14px}
 .session-root button:disabled{opacity:.55;cursor:default}
 .session-root .extend-focus.secondary{width:auto;height:auto;min-height:28px;padding:2px 8px;margin-inline-start:6px;font-size:12px}
+.session-root .demo-presets .label{margin:0 0 8px}
+.session-root .preset-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.session-root .preset-options button{font-size:12px;padding:4px 6px;overflow-wrap:anywhere}
+.session-root .preset-picker,.session-root .preset-form label,.session-root .reminder-setting{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px}
+.session-root .preset-picker{margin-top:10px}
+.session-root .preset-form,.session-root .demo-tools{display:grid;gap:8px}
+.session-root .preset-form{padding-top:8px}
+.session-root .preset-form input,.session-root .preset-picker select,.session-root .reminder-setting select{width:54%;min-width:0;padding:5px;border:1px solid var(--line);border-radius:4px;background:white;color:#111827;font:inherit}
+.session-root .reminder-setting select{max-width:108px}
+.session-root .demo-tools .note{margin:0;color:var(--muted);font-size:12px;line-height:1.5}

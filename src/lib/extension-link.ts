@@ -3,6 +3,7 @@ import { EXTENSION_ID, type PhaseState } from "@/lib/breaklock";
 export type ExtensionState = PhaseState & {
   restCue?: string;
   cue?: string;
+  reviewMessage?: string | null;
   rejected?: boolean;
   setupRequiredVersion?: string | null;
   error?: string;

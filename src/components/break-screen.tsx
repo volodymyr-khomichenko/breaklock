@@ -1,16 +1,21 @@
 import breakCss from "../../extension/break.css?inline";
 import { formatBreak, progressPercent, unlockLabel, type BreakSet } from "../../extension/break-sets.js";
+import { REVIEW_URL } from "../../extension/reviews.js";
 
 export function BreakScreen({
   set,
   endsAt,
   breakMinutes,
   now,
+  demo,
+  review,
 }: {
   set: BreakSet | null;
   endsAt: number;
   breakMinutes: number;
   now: number;
+  demo: boolean;
+  review: string | null;
 }) {
   const pct = Math.round(progressPercent(breakMinutes, endsAt, now));
   return (
@@ -41,7 +46,7 @@ export function BreakScreen({
               <div style={{ width: `${pct}%` }} />
             </div>
             <div className="unlock">
-              Screen unlocks at <strong>{unlockLabel(endsAt, now)}</strong>
+              {demo ? "Demo break ends at" : "Screen unlocks at"} <strong>{unlockLabel(endsAt, now)}</strong>
             </div>
           </section>
           {set ? (
@@ -67,7 +72,14 @@ export function BreakScreen({
             </section>
           ) : null}
         </main>
-        <footer>DEEP WORK. REAL BREAKS.</footer>
+        <footer>
+          DEEP WORK. REAL BREAKS.
+          {demo && <p className="demo-disclosure">Demo break. Other websites remain available.</p>}
+          <div className="feedback">
+            {review && <span>{review}</span>}
+            <a href={REVIEW_URL} target="_blank" rel="noopener noreferrer">Rate Breaklock</a>
+          </div>
+        </footer>
       </div>
     </>
   );

@@ -11,19 +11,20 @@ import {
   MAX_HOSTS,
   normalize,
   normalizeHost,
-  parseRest,
-  pickRest,
   setHosts,
   setMinutes,
   type PhaseState,
 } from "@/lib/breaklock";
 import { sendToExtension, type ExtensionState } from "@/lib/extension-link";
 import { BreakScreen } from "@/components/break-screen";
-import { applyRotation, progressPercent, snapshotSet, unlockLabel, type BreakRotation, type BreakSet } from "../../extension/break-sets.js";
+import { DemoPresets } from "@/components/demo-presets";
+import { DemoStatistics } from "@/components/demo-statistics";
+import { createDemoTimer, type DemoReminderMode, type DemoStatistics as StatisticsData } from "@/lib/demo-timer";
+import { reminderMode } from "../../extension/reminders.js";
+import { progressPercent, unlockLabel, type BreakSet } from "../../extension/break-sets.js";
 import sessionCss from "../session.css?inline";
 
 const CANONICAL_URL = "https://breaklock-two.vercel.app/";
-const STORAGE_KEY = "breaklock";
 const EXTENSION_VERSION = "1.3.24";
 const ARCHIVE_URL = `https://breaklock-5tq57lz6h-volodymyrkhomichenko.vercel.app/__breaklock_technical/breaklock-${EXTENSION_VERSION}-cws.zip`;
 
@@ -44,14 +45,6 @@ export const Route = createFileRoute("/")({
   }),
   component: Home,
 });
-
-function save(state: PhaseState, cue: string, restCue = "") {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, cue, restCue }));
-  } catch {
-    /* private mode */
-  }
-}
 
 function Home() {
   const { app, demo } = Route.useSearch();
@@ -98,6 +91,11 @@ function Timer({ companion }: { companion: boolean }) {
   const [invalidHosts, setInvalidHosts] = useState(false);
   const [asking, setAsking] = useState(false);
   const [breakSet, setBreakSet] = useState<BreakSet | null>(null);
+  const [review, setReview] = useState<string | null>(null);
+  const [statistics, setStatistics] = useState<StatisticsData | null>(null);
+  const [showStatistics, setShowStatistics] = useState(false);
+  const [mode, setMode] = useState<DemoReminderMode>("off");
+  const [audioBlocked, setAudioBlocked] = useState(false);
   const [setupRequiredVersion, setSetupRequiredVersion] = useState<string | null>(null);
   const [link, setLink] = useState<"unknown" | "on" | "off" | "lost">("unknown");
   const [starting, setStarting] = useState(false);
@@ -107,27 +105,15 @@ function Timer({ companion }: { companion: boolean }) {
   const extendInFlight = useRef(false);
   const timerAction = useRef(0);
   const canStart = link === "on" || (link === "off" && !companion);
-  const cueRef = useRef("");
-  const restRef = useRef("");
+  const demo = link === "off" && !companion;
+  const demoTimer = useRef<ReturnType<typeof createDemoTimer> | null>(null);
   const linkedRef = useRef(false);
-  const rotationRef = useRef<BreakRotation | null>(
-    typeof window === "undefined"
-      ? null
-      : (() => {
-          try {
-            return JSON.parse(localStorage.getItem("breaklock-rotation") || "null") as BreakRotation | null;
-          } catch {
-            return null;
-          }
-        })(),
-  );
 
   const showRemote = useCallback((remote: ExtensionState) => {
     const next = catchUp(normalize(remote), Date.now());
     setSetupRequiredVersion(remote.setupRequiredVersion ?? null);
     if (next.phase !== "off") setStartFailed(false);
-    const storedRest = typeof remote.restCue === "string" ? remote.restCue : "";
-    restRef.current = next.phase === "break" ? (parseRest(storedRest) ? storedRest : pickRest("")) : "";
+    setReview(next.phase === "break" ? remote.reviewMessage ?? null : null);
     setBreakSet((current) => {
       if (next.phase !== "break") return null;
       const incoming = remote.breakSet;
@@ -136,11 +122,6 @@ function Timer({ companion }: { companion: boolean }) {
     });
     setState(next);
   }, []);
-
-  function remember(state: PhaseState, nextCue: string) {
-    cueRef.current = nextCue;
-    save(state, nextCue, restRef.current);
-  }
 
   useEffect(() => {
     let gone = false;
@@ -158,54 +139,22 @@ function Timer({ companion }: { companion: boolean }) {
           setNow(Date.now());
           return;
         }
-        try {
-          const raw = localStorage.getItem(STORAGE_KEY);
-          if (raw) {
-            const parsed = JSON.parse(raw) as PhaseState & { cue?: unknown; restCue?: unknown };
-            const normalized = normalize(parsed);
-            const next = catchUp(normalized, Date.now());
-            const storedCue = typeof parsed.cue === "string" ? parsed.cue : "";
-            const storedRest = typeof parsed.restCue === "string" ? parsed.restCue : "";
-            const nextRest = next.phase === "break" ? (parseRest(storedRest) ? storedRest : pickRest("")) : "";
-            cueRef.current = "";
-            restRef.current = nextRest;
-            setState(next);
-            if (
-              next.phase !== normalized.phase ||
-              next.endsAt !== normalized.endsAt ||
-              next.enabled !== normalized.enabled ||
-              storedCue !== "" ||
-              nextRest !== storedRest
-            ) {
-              save(next, "", nextRest);
-            }
-          }
-        } catch {
-          /* keep defaults */
-        }
+        demoTimer.current = createDemoTimer(({ timer, set, review, statistics, mode }) => {
+          setState(timer);
+          setBreakSet(set);
+          setReview(review);
+          setStatistics(statistics);
+          setMode(mode);
+        }, () => setAudioBlocked(true));
+        demoTimer.current.tick();
       }
       setNow(Date.now());
     });
     const tick = window.setInterval(() => {
       const t = Date.now();
       setNow(t);
-      setState((prev) => {
-        const next = catchUp(prev, t);
-        if (next.phase === prev.phase && next.endsAt === prev.endsAt) return prev;
-        if (linkedRef.current) return next;
-        const nextRest =
-          prev.phase !== "break" && next.phase === "break"
-            ? pickRest(restRef.current)
-            : next.phase === "break"
-              ? parseRest(restRef.current)
-                ? restRef.current
-                : pickRest("")
-              : "";
-        cueRef.current = "";
-        restRef.current = nextRest;
-        save(next, "", nextRest);
-        return next;
-      });
+      if (demoTimer.current) demoTimer.current.tick();
+      else if (linkedRef.current) setState((prev) => catchUp(prev, t));
     }, 250);
     const poll = window.setInterval(() => {
       if (checking || startInFlight.current || extendInFlight.current) return;
@@ -215,6 +164,8 @@ function Timer({ companion }: { companion: boolean }) {
         checking = false;
         if (gone || actionBeforePoll !== timerAction.current) return;
         if (remote) {
+          demoTimer.current?.close();
+          demoTimer.current = null;
           linkedRef.current = true;
           setLink("on");
           showRemote(remote);
@@ -223,24 +174,17 @@ function Timer({ companion }: { companion: boolean }) {
         if (linkedRef.current) setLink("lost");
       });
     }, 1000);
+    const flush = () => { if (document.hidden) demoTimer.current?.flush(); };
+    document.addEventListener("visibilitychange", flush);
     return () => {
       gone = true;
+      demoTimer.current?.close();
+      demoTimer.current = null;
+      document.removeEventListener("visibilitychange", flush);
       window.clearInterval(tick);
       window.clearInterval(poll);
     };
   }, [companion, showRemote]);
-
-  useEffect(() => {
-    if (linkedRef.current || state.phase !== "break" || state.endsAt == null) return;
-    const rotation = applyRotation(rotationRef.current, state);
-    rotationRef.current = rotation;
-    try {
-      localStorage.setItem("breaklock-rotation", JSON.stringify(rotation));
-    } catch {
-      /* private mode */
-    }
-    setBreakSet(snapshotSet(rotation.setId));
-  }, [state.phase, state.endsAt]);
 
   useEffect(() => {
     setDirty(false);
@@ -258,25 +202,27 @@ function Timer({ companion }: { companion: boolean }) {
     });
   }
 
-  function persist(next: PhaseState) {
-    setState(next);
-    if (linkedRef.current) sendSettings(next);
-    else save(next, cueRef.current, restRef.current);
+  function persist(update: (state: PhaseState) => PhaseState) {
+    if (demoTimer.current) demoTimer.current.change(update);
+    else if (linkedRef.current) {
+      const next = update(catchUp(state, Date.now()));
+      setState(next);
+      sendSettings(next);
+    }
   }
 
   function saveAllowedHosts(drafts: string[]) {
     const invalid = drafts.some((value) => value.trim() !== "" && !normalizeHost(value));
     setInvalidHosts(invalid);
     setAllowDrafts(invalid ? drafts : null);
-    if (!invalid) persist(setHosts(catchUp(state, Date.now()), drafts));
+    if (!invalid) persist((current) => setHosts(current, drafts));
   }
 
   function step(kind: "work" | "break", delta: number) {
     if (state.phase === "break") return;
     if (kind === "work") setWorkDraft(null);
     else setBreakDraft(null);
-    const current = kind === "work" ? state.workMinutes : state.breakMinutes;
-    persist(setMinutes(catchUp(state, Date.now()), kind, current + delta));
+    persist((current) => setMinutes(current, kind, (kind === "work" ? current.workMinutes : current.breakMinutes) + delta));
     if (state.phase === "work") setDirty(true);
   }
 
@@ -284,7 +230,7 @@ function Timer({ companion }: { companion: boolean }) {
     if (kind === "work") setWorkDraft(null);
     else setBreakDraft(null);
     if (raw.trim() === "") return;
-    persist(setMinutes(catchUp(state, Date.now()), kind, raw));
+    persist((current) => setMinutes(current, kind, raw));
     if (state.phase === "work") setDirty(true);
   }
 
@@ -310,14 +256,7 @@ function Timer({ companion }: { companion: boolean }) {
       });
       return;
     }
-    setState((prev) => {
-      const t = Date.now();
-      const base = catchUp(prev, t);
-      if (base.phase !== "off") return base;
-      const next = enable(base, t);
-      remember(next, "");
-      return next;
-    });
+    demoTimer.current?.change(enable);
   }
 
   function extend() {
@@ -335,11 +274,7 @@ function Timer({ companion }: { companion: boolean }) {
       });
       return;
     }
-    setState((prev) => {
-      const next = extendFocus(prev, Date.now(), endsAt);
-      if (next !== prev) remember(next, cueRef.current);
-      return next;
-    });
+    demoTimer.current?.change((current, now) => extendFocus(current, now, endsAt));
   }
 
   function stop(takeBreak: boolean) {
@@ -350,16 +285,7 @@ function Timer({ companion }: { companion: boolean }) {
       });
       return;
     }
-    setState((prev) => {
-      const t = Date.now();
-      const base = catchUp(prev, t);
-      if (base.phase !== "work") return base;
-      const next = disable(base, t, takeBreak);
-      const nextRest = next.phase === "break" ? pickRest(restRef.current) : "";
-      restRef.current = nextRest;
-      remember(next, next.phase === "work" ? cueRef.current : "");
-      return next;
-    });
+    demoTimer.current?.change((current, now) => current.phase === "work" ? disable(current, now, takeBreak) : current);
   }
 
   const locked = state.phase === "break";
@@ -393,7 +319,10 @@ function Timer({ companion }: { companion: boolean }) {
         );
 
   if (locked && !allowed && state.endsAt != null && now > 0) {
-    return <BreakScreen set={breakSet} endsAt={state.endsAt} breakMinutes={state.breakMinutes} now={now} />;
+    return <BreakScreen set={breakSet} endsAt={state.endsAt} breakMinutes={state.breakMinutes} now={now} demo={demo} review={review} />;
+  }
+  if (demo && showStatistics) {
+    return <DemoStatistics data={statistics} now={now} close={() => setShowStatistics(false)} clear={() => demoTimer.current?.clear()} />;
   }
 
   const setupPending = link === "on" && !running && setupRequiredVersion;
@@ -497,6 +426,27 @@ function Timer({ companion }: { companion: boolean }) {
             />
           </section>
         ) : null}
+        {demo && state.phase === "off" && <DemoPresets apply={(preset) => persist((current) =>
+          current.phase === "off" ? { ...current, workMinutes: preset.workMinutes, breakMinutes: preset.breakMinutes } : current
+        )} />}
+        {demo && <section className="panel demo-tools">
+          <label className="reminder-setting">Focus reminder{" "}
+            <select value={mode} onChange={(event) => {
+              setAudioBlocked(false);
+              demoTimer.current?.setMode(reminderMode(event.target.value));
+            }}>
+              <option value="off">Off</option>
+              <option value="voice">Voice</option>
+              <option value="sound">Sound</option>
+            </select>
+          </label>
+          <p className="note">Keep this tab open for reminders. Your browser may block or delay audio, especially in background tabs.</p>
+          {audioBlocked && <p className="note" role="status">Your browser blocked reminder audio. Check this tab’s sound settings.</p>}
+          <button type="button" className="secondary" onClick={() => {
+            demoTimer.current?.flush();
+            setShowStatistics(true);
+          }}>Statistics</button>
+        </section>}
         <details>
           <summary className="host-count">Allowed websites ({state.allowHosts.length})</summary>
           <div className="hosts" data-hosts>

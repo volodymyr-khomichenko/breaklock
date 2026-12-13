@@ -64,8 +64,9 @@ function PrivacyPage() {
 
       <h2 className="mt-8 text-base font-semibold">The website</h2>
       <p className="mt-2 text-muted">
-        The standalone demo on the landing page stores its session settings and break rotation in
-        browser local storage. Clearing site data removes that copy. The connected companion uses
+        The standalone demo stores its timer settings, presets, reminder preference, break and review
+        rotation, and recorded timer activity in browser local storage. It plays bundled audio locally.
+        Clearing site data removes that copy. The connected companion uses
         the extension's state. Breaklock's own timer code does not send timer or allowlist values
         to a backend and does not include an analytics or advertising integration.
       </p>
