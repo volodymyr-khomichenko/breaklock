@@ -179,10 +179,12 @@ test("real Chrome update preserves the active timer and existing data without op
   }), { data: retained, days: history, deadline: endsAt }), "saving the existing installation");
   console.log("Saved an existing work session and user data before updating.");
   await fixture.close();
+  console.log("Closed Chrome before changing the disposable extension version.");
   const manifestFile = join(fixture.ext, "manifest.json");
   const manifest = JSON.parse(await readFile(manifestFile, "utf8"));
   await writeFile(manifestFile, JSON.stringify({ ...manifest, version: "1.4.1" }));
   worker = await fixture.launch();
+  console.log("Relaunched Chrome with the updated extension.");
   const popup = await fixture.openPopup();
   assert.equal(new URL(worker.url()).hostname, id);
   const upgraded = await stateFrom(popup);

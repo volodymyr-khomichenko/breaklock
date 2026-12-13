@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   native:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -22,7 +22,8 @@ jobs:
         run: |
           npm ci
           npm ci --prefix tests/editor-fixture --ignore-scripts
-          npx playwright install --with-deps chromium
+          command -v xvfb-run
+          npx playwright install chromium
           printf 'BREAKLOCK_CHROMIUM_PATH=%s\n' "$(node --input-type=module -e 'import { chromium } from "playwright"; console.log(chromium.executablePath());')" >> "$GITHUB_ENV"
       - name: Package the extension for Chrome
         id: package
