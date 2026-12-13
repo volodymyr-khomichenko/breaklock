@@ -8,6 +8,7 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { dismissFirstRun } from "../scripts/extension-browser-fixture.mjs";
 import { serveEditor } from "../tests/editor-fixture/server.mjs";
 import { REVIEW_URL, reviewMessage } from "./reviews.js";
 
@@ -62,6 +63,7 @@ async function fixture(t, url, frameContext) {
     await context.waitForEvent("serviceworker", { timeout: 8_000 }).catch((cause) => {
       throw new Error("Browser fixture loaded no Breaklock service worker. Use Chromium with unpacked extensions enabled.", { cause });
     });
+  await dismissFirstRun(context, worker);
   const commands = await context.newPage();
   await commands.goto(new URL("popup.html", worker.url()).href);
   const page = await context.newPage();

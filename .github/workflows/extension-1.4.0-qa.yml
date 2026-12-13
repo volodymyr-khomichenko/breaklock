@@ -24,12 +24,23 @@ jobs:
           npm ci --prefix tests/editor-fixture --ignore-scripts
           npx playwright install --with-deps chromium
           printf 'BREAKLOCK_CHROMIUM_PATH=%s\n' "$(node --input-type=module -e 'import { chromium } from "playwright"; console.log(chromium.executablePath());')" >> "$GITHUB_ENV"
-      - name: Test the unpacked candidate in real MV3 mode
+      - name: Package the extension for Chrome
+        id: package
         run: |
           BREAKLOCK_PACKAGE_DIR="$RUNNER_TEMP/breaklock" npm run pack:extension
           unzip -tq "$RUNNER_TEMP/breaklock/breaklock-1.4.0-cws.zip"
           unzip -q "$RUNNER_TEMP/breaklock/breaklock-1.4.0-cws.zip" -d "$RUNNER_TEMP/breaklock/extension"
-          BREAKLOCK_EXTENSION_DIR="$RUNNER_TEMP/breaklock/extension" BREAKLOCK_REAL_EDITORS=1 BREAKLOCK_NATIVE_REMINDERS=1 BREAKLOCK_NATIVE_WELCOME=1 node --test --test-isolation=none extension/*.test.mjs
+          printf 'BREAKLOCK_EXTENSION_DIR=%s\n' "$RUNNER_TEMP/breaklock/extension" >> "$GITHUB_ENV"
+      - name: Verify real Chrome installation and onboarding
+        run: BREAKLOCK_NATIVE_WELCOME=1 node --test --test-isolation=none extension/welcome.test.mjs
+      - name: Test the unpacked candidate in real MV3 mode
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        run: |
+          tests=()
+          for file in extension/*.test.mjs; do
+            if [[ "$file" != extension/welcome.test.mjs ]]; then tests+=("$file"); fi
+          done
+          BREAKLOCK_REAL_EDITORS=1 BREAKLOCK_NATIVE_REMINDERS=1 node --test --test-isolation=none "${tests[@]}"
       - name: Build and exercise the web demo
         run: |
           npm run build

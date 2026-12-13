@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
+import { dismissFirstRun } from "../scripts/extension-browser-fixture.mjs";
 import { authorizeReminder, claimReminder, extendedReminderReceipt, scheduleReminders } from "./reminders.js";
 
 test("focus alarms are opt-in, bounded to reached thresholds and claimed once across restarts", async (t) => {
@@ -96,6 +97,7 @@ async function audioBrowser(t) {
   const profile = await mkdtemp(join(tmpdir(), "breaklock-audio-"));
   const source = process.env.BREAKLOCK_EXTENSION_DIR ?? fileURLToPath(new URL(".", import.meta.url));
   let context;
+  let fresh = true;
   t.after(async () => {
     await context?.close();
     await rm(profile, { recursive: true, force: true });
@@ -106,6 +108,10 @@ async function audioBrowser(t) {
       ignoreDefaultArgs: ["--disable-extensions"], args: [`--disable-extensions-except=${source}`, `--load-extension=${source}`],
     });
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker", { timeout: 8_000 });
+    if (fresh) {
+      fresh = false;
+      await dismissFirstRun(context, worker);
+    }
     return { context, worker, openPopup: async () => {
       const popup = await context.newPage();
       await popup.goto(new URL("popup.html", worker.url()).href);
