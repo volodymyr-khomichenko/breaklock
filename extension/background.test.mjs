@@ -68,6 +68,32 @@ test("the worker fills in review copy for a break started before the message lis
   assert.equal(state.reviewMessage, current.reviewMessage);
 });
 
+test("offscreen audio requires a current claim and is rejected after Stop or a mode change", async (t) => {
+  const due = Date.now() - 100;
+  const endsAt = due + 60_000;
+  const state = {
+    enabled: true, phase: "work", workMinutes: 2, endsAt, reminderMode: "voice",
+    reminderReceipt: { endsAt, minutes: [1] },
+  };
+  const { chrome, request, start } = workerFixture(t, state);
+  await start();
+  const sender = { id: chrome.runtime.id, url: chrome.runtime.getURL("audio.html") };
+  const cue = { mode: "voice", minutes: 1, endsAt, expiresAt: due + 8_000 };
+  const authorize = (clip, from = sender) => request({ type: "authorize-focus-audio", cue: clip }, false, from);
+  assert.equal(await authorize(cue, { ...sender, url: chrome.runtime.getURL("popup.html") }), false);
+  assert.equal(await authorize(cue, { ...sender, id: "another-extension" }), false);
+  assert.equal(await authorize(cue), true);
+  assert.equal(await authorize({ ...cue, expiresAt: due }), false);
+  state.reminderReceipt = { endsAt, minutes: [] };
+  assert.equal(await authorize(cue), false);
+  state.reminderReceipt.minutes.push(1);
+  state.reminderMode = "off";
+  assert.equal(await authorize(cue), false);
+  state.reminderMode = "voice";
+  await request({ type: "disable", takeBreak: false });
+  assert.equal(await authorize(cue), false);
+});
+
 function workerFixture(t, state = {}) {
   const injections = [];
   const releases = [];

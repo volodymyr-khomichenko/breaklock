@@ -15,12 +15,16 @@ async function settings() {
   return chrome.storage.local.get(["reminderMode", "reminderReceipt"]);
 }
 
+function claimedMinutes(receipt, endsAt) {
+  return receipt?.endsAt === endsAt && Array.isArray(receipt?.minutes) ? receipt.minutes : [];
+}
+
 export async function scheduleReminders(state, now = Date.now()) {
   const { reminderMode: mode, reminderReceipt: receipt } = await settings();
+  const claimed = claimedMinutes(receipt, state.endsAt);
   await Promise.all(ALARMS.map(async ([name, minutes]) => {
     const due = reminderDeadline(state, minutes);
-    const claimed = receipt?.endsAt === state.endsAt && Array.isArray(receipt.minutes) && receipt.minutes.includes(minutes);
-    if (reminderMode(mode) === "off" || due === null || due <= now || claimed) {
+    if (reminderMode(mode) === "off" || due === null || due <= now || claimed.includes(minutes)) {
       await chrome.alarms.clear(name);
       return;
     }
@@ -40,10 +44,22 @@ export async function claimReminder(state, alarm, now = Date.now()) {
   if (due === null || due !== alarm.scheduledTime || now < due || now > due + MAX_DELAY || now >= state.endsAt) return null;
   const { reminderMode: raw, reminderReceipt: prior } = await settings();
   const mode = reminderMode(raw);
-  const claimed = prior?.endsAt === state.endsAt && Array.isArray(prior.minutes) ? prior.minutes : [];
+  const claimed = claimedMinutes(prior, state.endsAt);
   if (mode === "off" || claimed.includes(minutes)) return null;
   await chrome.storage.local.set({ reminderReceipt: { endsAt: state.endsAt, minutes: [...claimed, minutes] } });
   return { target: "focus-audio", mode, minutes, endsAt: state.endsAt, expiresAt: due + MAX_DELAY };
+}
+
+export async function authorizeReminder(cue) {
+  if (!cue || (cue.minutes !== 1 && cue.minutes !== 3) || reminderMode(cue.mode) === "off") return false;
+  const state = await chrome.storage.local.get([
+    "enabled", "phase", "workMinutes", "endsAt", "reminderMode", "reminderReceipt",
+  ]);
+  const due = reminderDeadline(state, cue.minutes);
+  const now = Date.now();
+  return state.enabled === true && state.endsAt === cue.endsAt && state.reminderMode === cue.mode &&
+    due !== null && cue.expiresAt === due + MAX_DELAY && now >= due && now <= cue.expiresAt &&
+    now < cue.endsAt && claimedMinutes(state.reminderReceipt, state.endsAt).includes(cue.minutes);
 }
 
 let creating;

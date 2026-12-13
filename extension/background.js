@@ -6,7 +6,7 @@ import { APP_ORIGINS, APP_URL, isAppUrl } from "./link.js";
 import { externalSenderAllowed, parseCommand } from "./messages.js";
 import { REVIEW_URL, reviewMessage, rotateReview } from "./reviews.js";
 import { presetValues, readPresets } from "./presets.js";
-import { claimReminder, isReminderAlarm, playReminder, reminderMode, scheduleReminders } from "./reminders.js";
+import { authorizeReminder, claimReminder, isReminderAlarm, playReminder, reminderMode, scheduleReminders } from "./reminders.js";
 import { observeStatistics } from "./statistics.js";
 
 const KEYS = ["enabled", "workMinutes", "breakMinutes", "phase", "endsAt", "stopAfterBreak", "allowHosts", "allowHost"];
@@ -460,6 +460,14 @@ async function getFrameContext(sender) {
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.target === "focus-audio") return false;
+  if (message?.type === "authorize-focus-audio") {
+    if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL("audio.html")) {
+      sendResponse(false);
+      return false;
+    }
+    enqueue(() => authorizeReminder(message.cue)).then(sendResponse, () => sendResponse(false));
+    return true;
+  }
   if (message?.type === "open-review" && sender.id === chrome.runtime.id && sender.frameId === 0) {
     enqueue(async () => {
       const state = await sync();
