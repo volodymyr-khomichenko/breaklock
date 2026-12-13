@@ -29,11 +29,11 @@ jobs:
           BREAKLOCK_PACKAGE_DIR="$RUNNER_TEMP/breaklock" npm run pack:extension
           unzip -tq "$RUNNER_TEMP/breaklock/breaklock-1.4.0-cws.zip"
           unzip -q "$RUNNER_TEMP/breaklock/breaklock-1.4.0-cws.zip" -d "$RUNNER_TEMP/breaklock/extension"
-          BREAKLOCK_EXTENSION_DIR="$RUNNER_TEMP/breaklock/extension" BREAKLOCK_REAL_EDITORS=1 BREAKLOCK_NATIVE_REMINDERS=1 node --test --test-isolation=none extension/*.test.mjs
+          BREAKLOCK_EXTENSION_DIR="$RUNNER_TEMP/breaklock/extension" BREAKLOCK_REAL_EDITORS=1 BREAKLOCK_NATIVE_REMINDERS=1 BREAKLOCK_NATIVE_WELCOME=1 node --test --test-isolation=none extension/*.test.mjs
       - name: Build and exercise the web demo
         run: |
           npm run build
-          BREAKLOCK_REAL_DEMO_REVIEW=1 node --test --test-isolation=none scripts/demo-sync.test.mjs scripts/extend-focus.test.mjs scripts/web-release.test.mjs
+          BREAKLOCK_REAL_DEMO_REVIEW=1 node --test --test-isolation=none scripts/demo-sync.test.mjs scripts/extend-focus.test.mjs scripts/onboarding-demo.test.mjs scripts/web-release.test.mjs
       - name: Check the live Store review URL
         run: |
           curl --location --silent --show-error --max-time 15 --output /dev/null --write-out 'Store reviews HTTP %{http_code}\n' 'https://chromewebstore.google.com/detail/mjjidmlampekflkmmdamechmpkidpngf/reviews'

@@ -1,5 +1,5 @@
 /* global chrome */
-import { catchUp, disable, enable, extendFocus, normalize, setHosts, setMinutes } from "./cycle.js";
+import { catchUp, clampMinutes, disable, enable, extendFocus, normalize, setHosts, setMinutes } from "./cycle.js";
 import { applyRotation, breakSetFor, breakSetNeedsPersist, snapshotSet } from "./break-sets.js";
 import { planLiveInjection, resumePlan, sessionPlan } from "./guard.js";
 import { APP_ORIGINS, APP_URL, isAppUrl } from "./link.js";
@@ -13,6 +13,9 @@ const KEYS = ["enabled", "workMinutes", "breakMinutes", "phase", "endsAt", "focu
 
 const installedVersion = chrome.runtime.getManifest().version;
 const setupKey = "setupAcknowledgedVersion";
+const welcomePage = "welcome.html";
+const welcomeOpenedKey = "welcomeOpened";
+const welcomeStartedKey = "welcomeStarted";
 
 let chain = Promise.resolve();
 let openingAppWindowId;
@@ -173,12 +176,16 @@ function notify(title, message) {
   });
 }
 
-async function commit(prev, next, { now = Date.now(), complete = false, reminderReceipt } = {}) {
+async function commit(prev, next, { now = Date.now(), complete = false, reminderReceipt, welcomeStart = false } = {}) {
   const breakRotation = applyRotation(prev.breakRotation, next);
   const { setupRequiredVersion, ...timer } = next;
   const reviewRotation = rotateReview(prev.reviewRotation, next);
   const stored = { ...timer, breakRotation, breakSet: snapshotSet(breakRotation.setId), reviewRotation, reviewMessage: reviewMessage(reviewRotation) };
   if (reminderReceipt) stored.reminderReceipt = reminderReceipt;
+  if (welcomeStart) {
+    stored[setupKey] = installedVersion;
+    stored[welcomeStartedKey] = true;
+  }
   let recorded;
   await bestEffort(async () => { recorded = await statisticsUpdate(prev, next, now, { complete }); });
   try {
@@ -336,6 +343,29 @@ function onCommand(message, sender, sendResponse, external = false) {
     if (external && !trustedWebOrigin(sender)) {
       sendResponse({ error: "rejected" });
       return;
+    }
+    if (message?.type === "welcome-start") {
+      if (external || sender.id !== chrome.runtime.id || sender.frameId !== 0 ||
+          sender.url !== chrome.runtime.getURL(welcomePage)) return sendResponse({ error: "rejected" });
+      const current = await sync();
+      const alreadyStarted = await chrome.storage.local.get([welcomeStartedKey]);
+      if (current.phase !== "off" || alreadyStarted[welcomeStartedKey]) {
+        return sendResponse({ error: "The first focus session has already started." });
+      }
+      if (current.setupRequiredVersion && message.version !== current.setupRequiredVersion) {
+        return sendResponse({ error: "Confirm you’ve saved your work and reloaded your tabs before starting." });
+      }
+      let configured = current;
+      if (message.durations !== undefined) {
+        const { workMinutes, breakMinutes } = message.durations ?? {};
+        if (workMinutes !== clampMinutes("work", workMinutes) || breakMinutes !== clampMinutes("break", breakMinutes)) {
+          return sendResponse({ error: "Enter valid focus and break durations." });
+        }
+        configured = setMinutes(setMinutes(current, "work", workMinutes), "break", breakMinutes);
+      }
+      const now = Date.now();
+      const next = enable({ ...configured, setupRequiredVersion: null }, now);
+      return sendResponse(await commit(current, next, { now, welcomeStart: true }));
     }
     const popup = !external && sender.id === chrome.runtime.id && sender.url === chrome.runtime.getURL("popup.html");
     const statisticsPage = !external && sender.id === chrome.runtime.id && sender.url === chrome.runtime.getURL("statistics.html");
@@ -531,6 +561,15 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   });
 });
 
-chrome.runtime.onInstalled.addListener(() => enqueue(() => resume()));
+chrome.runtime.onInstalled.addListener(({ reason }) => enqueue(async () => {
+  await resume();
+  if (reason !== "install") return;
+  await bestEffort(async () => {
+    const saved = await chrome.storage.local.get([welcomeOpenedKey]);
+    if (saved[welcomeOpenedKey]) return;
+    await chrome.storage.local.set({ [welcomeOpenedKey]: true });
+    await chrome.tabs.create({ url: chrome.runtime.getURL(welcomePage) });
+  });
+}));
 chrome.runtime.onStartup.addListener(() => enqueue(() => resume()));
 enqueue(() => resume());

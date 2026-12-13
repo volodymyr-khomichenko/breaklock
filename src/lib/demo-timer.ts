@@ -34,6 +34,10 @@ export function writeDemoStorage(key: string, value: unknown) {
   }
 }
 
+export function readDemoTimer(fallback = normalize(undefined)) {
+  return normalize(readDemoStorage(timerKey, fallback));
+}
+
 type DemoSnapshot = {
   timer: PhaseState;
   now: number;
@@ -57,7 +61,7 @@ export function createDemoTimer(publish: (snapshot: DemoSnapshot) => void, audio
     const run = () => {
       if (closed) return;
       const now = Date.now();
-      const previous = normalize(readDemoStorage(timerKey, timer));
+      const previous = readDemoTimer(timer);
       const current = catchUp(previous, now);
       const next = update ? update(current, now) : current;
       mode = options.mode ?? reminderMode(readDemoStorage(modeKey, mode));

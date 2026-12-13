@@ -123,7 +123,7 @@ test("a break already running at startup re-locks open tabs and skips allowed ho
   assert.equal(planLiveInjection("work", { url: "https://news.example/a" }, running.allowHosts), "none");
 
   const worker = readFileSync(new URL("./background.js", import.meta.url), "utf8");
-  assert.match(worker, /onInstalled\.addListener\(\(\) => enqueue\(\(\) => resume\(\)\)\)/);
+  assert.match(worker, /onInstalled\.addListener\(\(\{ reason \}\) => enqueue\(async \(\) => \{\s+await resume\(\);/);
   assert.match(worker, /onStartup\.addListener\(\(\) => enqueue\(\(\) => resume\(\)\)\)/);
   assert.match(worker, /enqueue\(\(\) => resume\(\)\)/);
 });

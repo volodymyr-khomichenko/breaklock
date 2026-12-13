@@ -126,6 +126,58 @@ test("concurrent popup and companion extensions share one persisted deadline and
   assert.equal((await request({ type: "extend-focus", endsAt: state.endsAt }, false, popup)).rejected, true);
 });
 
+test("onboarding only opens once on install and never on updates or startup", async (t) => {
+  const { chrome, events, state, start } = workerFixture(t);
+  const opened = [];
+  chrome.tabs.create = async ({ url }) => opened.push(url);
+  await start();
+  await events.installed({ reason: "update" });
+  await events.installed({ reason: "chrome_update" });
+  await events.startup();
+  assert.deepEqual(opened, []);
+  await Promise.all([events.installed({ reason: "install" }), events.installed({ reason: "install" })]);
+  await start();
+  await events.startup();
+  assert.deepEqual(opened, [chrome.runtime.getURL("welcome.html")]);
+  assert.equal(state.welcomeOpened, true);
+  assert.equal(state.enabled, false);
+  assert.equal(state.phase, "off");
+  assert.equal(state.setupAcknowledgedVersion, undefined);
+});
+
+test("welcome Start validates sender, setup version, and durations, then commits once", async (t) => {
+  const preset = { id: "saved", name: "Saved", workMinutes: 24, breakMinutes: 6 };
+  const { chrome, state, request, start } = workerFixture(t, {
+    workMinutes: 31, breakMinutes: 14, allowHosts: ["allowed.example"], presets: [preset],
+    reminderMode: "voice", setupAcknowledgedVersion: "1.3.24",
+  });
+  await start("1.4.0");
+  const sender = { id: chrome.runtime.id, frameId: 0, url: chrome.runtime.getURL("welcome.html") };
+  const command = { type: "welcome-start", durations: { workMinutes: 45, breakMinutes: 12 }, version: "1.4.0" };
+  assert.equal((await request(command, true, { url: "https://breaklock-two.vercel.app" })).error, "rejected");
+  assert.equal((await request(command, false, { ...sender, url: "https://example.com/" })).error, "rejected");
+  assert.equal((await request(command, false, { ...sender, frameId: 1 })).error, "rejected");
+  assert.match((await request({ ...command, version: "1.3.24" }, false, sender)).error, /Confirm/);
+  assert.match((await request({ ...command, durations: { workMinutes: -1, breakMinutes: 12 } }, false, sender)).error, /durations/);
+  assert.equal(state.setupAcknowledgedVersion, "1.3.24");
+  assert.equal((await request({ type: "get" })).phase, "off");
+
+  const [first, repeated] = await Promise.all([request(command, false, sender), request(command, false, sender)]);
+  assert.equal(first.phase, "work");
+  assert.match(repeated.error, /already started/);
+  assert.equal(first.endsAt, state.endsAt);
+  assert.equal(first.workMinutes, 45);
+  assert.equal(first.breakMinutes, 12);
+  assert.equal(first.setupRequiredVersion, null);
+  assert.equal(state.setupAcknowledgedVersion, "1.4.0");
+  assert.deepEqual(state.allowHosts, ["allowed.example"]);
+  assert.deepEqual(state.presets, [preset]);
+  assert.equal(state.reminderMode, "voice");
+  await request({ type: "disable", takeBreak: false });
+  assert.match((await request(command, false, sender)).error, /already started/);
+  assert.equal((await request({ type: "get" })).phase, "off");
+});
+
 function workerFixture(t, state = {}) {
   const injections = [];
   const releases = [];
