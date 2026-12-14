@@ -112,7 +112,8 @@ test("real MV3 first install, Skip, pin states, Start, and service worker restar
   await first.getByRole("checkbox", { name: "I’ve saved and reloaded my tabs" }).waitFor();
   assert.equal(await first.getByRole("button", { name: /Start my first focus session/ }).isDisabled(), true);
   assert.equal((await stateFrom(first)).phase, "off");
-  await Promise.all([first.waitForEvent("close"), first.getByRole("button", { name: "I’ll start later" }).click()]);
+  await first.bringToFront();
+  await Promise.all([first.waitForEvent("close"), first.getByRole("button", { name: "I’ll start later" }).press("Enter")]);
   console.log("Fresh installation opened one welcome tab, and Skip left the timer off.");
 
   let popup = await fixture.openPopup();
@@ -261,12 +262,8 @@ test("native Chrome toolbar displays full minute badge labels at default scale",
     if (capture) {
       await delay(300);
       const image = join(capture, `${phase}-${label}.png`);
-      execFileSync("ffmpeg", ["-nostdin", "-loglevel", "error", "-y", "-f", "x11grab",
-        "-video_size", "1280x140", "-i", process.env.DISPLAY, "-frames:v", "1", "-threads", "1",
-        image]);
-      const toolbar = execFileSync("ffmpeg", ["-nostdin", "-loglevel", "error", "-i", image,
-        "-vf", "crop=400:92:880:0", "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-c:v", "png", "pipe:1"]);
-      console.log(`Toolbar image ${phase}-${label} ${toolbar.toString("base64")}`);
+      execFileSync("python3", [fileURLToPath(new URL("../scripts/capture-x11-toolbar.py", import.meta.url)), image]);
+      console.log(`Toolbar image ${phase}-${label} ${await readFile(image, "base64")}`);
     }
   };
   await state({ type: "acknowledge-setup", version: await popup.evaluate(() => chrome.runtime.getManifest().version) });

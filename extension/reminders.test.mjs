@@ -407,12 +407,13 @@ test("native Chrome preset dropdown applies saved and custom durations without i
   await popup.getByText("45:00", { exact: true }).waitFor();
   assert.equal(await popup.locator("#work").inputValue(), "45");
   assert.equal(await popup.locator("#break").inputValue(), "15");
+  assert.equal((await popup.evaluate(() => chrome.runtime.sendMessage({ type: "get" }))).breakMinutes, 15);
   await popup.getByRole("button", { name: "Increase work time" }).click();
   await popup.getByText("46:00", { exact: true }).waitFor();
   assert.equal(await chooser.inputValue(), "@custom");
   await popup.getByRole("button", { name: "Decrease rest time" }).click();
   await popup.waitForFunction(() => document.querySelector("#break").value === "14");
-  assert.equal((await popup.evaluate(() => chrome.runtime.sendMessage({ type: "get" }))).breakMinutes, 15);
+  assert.equal((await popup.evaluate(() => chrome.runtime.sendMessage({ type: "get" }))).breakMinutes, 14);
 
   const settingsOpened = context.waitForEvent("page");
   await popup.getByRole("link", { name: "Manage presets", exact: true }).click();
