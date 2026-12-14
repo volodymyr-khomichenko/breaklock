@@ -44,11 +44,13 @@ test("the dedicated Settings tab preserves manual durations and denies private c
   const settings = { id: chrome.runtime.id, frameId: 0, url: chrome.runtime.getURL("settings.html#manual-duration") };
   const popup = { ...settings, url: chrome.runtime.getURL("popup.html") };
   const manual = { type: "manual-duration", workMinutes: 22, breakMinutes: 8 };
-  for (const message of [manual, { type: "reminder-set", mode: "sound" }, { type: "preset-delete", id: "deep" }]) {
+  for (const message of [manual, { type: "reminder-voice-set", voice: "serena" }, { type: "reminder-set", mode: "sound" }, { type: "preset-delete", id: "deep" }]) {
     assert.equal((await request(message, true, { url: "https://breaklock-two.vercel.app/settings" })).error, "rejected");
     assert.equal((await request(message, false, { ...settings, frameId: 1 })).error, "rejected");
   }
-  assert.equal((await request({ type: "reminder-get" }, false, settings)).mode, "voice");
+  assert.deepEqual(await request({ type: "reminder-get" }, false, settings), { mode: "voice", voice: "eryn" });
+  assert.match((await request({ type: "reminder-voice-set", voice: "../../bad" }, false, settings)).error, /Invalid/);
+  assert.deepEqual(await request({ type: "reminder-voice-set", voice: "serena" }, false, settings), { mode: "voice", voice: "serena" });
   assert.match((await request({ ...manual, breakMinutes: 121 }, false, settings)).error, /valid/);
   await request(manual, false, settings);
   await request({ type: "preset-apply", id: "balanced" }, false, popup);
@@ -59,7 +61,7 @@ test("the dedicated Settings tab preserves manual durations and denies private c
   assert.equal(state.breakMinutes, 8);
   const active = await request({ type: "enable" });
   assert.match((await request({ ...manual, workMinutes: 60 }, false, settings)).error, /Stop/);
-  assert.equal((await request({ type: "reminder-set", mode: "sound" }, false, settings)).mode, "sound");
+  assert.deepEqual(await request({ type: "reminder-set", mode: "sound" }, false, settings), { mode: "sound", voice: "serena" });
   assert.equal(state.endsAt, active.endsAt);
   assert.equal(state.phase, "work");
 });

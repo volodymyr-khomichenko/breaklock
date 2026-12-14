@@ -1,5 +1,6 @@
 /* global chrome */
 import { FOCUS_EXTENSION_MINUTES } from "./cycle.js";
+import { reminderVoice } from "./reminder-clips.js";
 const MAX_DELAY = 8_000;
 const MINUTE = 60_000;
 const ALARMS = [["focus-reminder-3", 3], ["focus-reminder-1", 1]];
@@ -14,7 +15,7 @@ export function reminderDeadline(state, minutes) {
 }
 
 async function settings() {
-  return chrome.storage.local.get(["reminderMode", "reminderReceipt"]);
+  return chrome.storage.local.get(["reminderMode", "reminderVoice", "reminderReceipt"]);
 }
 
 function claimedMinutes(receipt, endsAt) {
@@ -56,14 +57,15 @@ export async function claimReminder(state, alarm, now = Date.now()) {
   if (!minutes) return null;
   const due = reminderDeadline(state, minutes);
   if (due === null || due !== alarm.scheduledTime || now < due || now > due + MAX_DELAY || now >= state.endsAt) return null;
-  const { reminderMode: raw, reminderReceipt: prior } = await settings();
+  const { reminderMode: raw, reminderVoice: voice, reminderReceipt: prior } = await settings();
   const mode = reminderMode(raw);
   const claimed = claimedMinutes(prior, state.endsAt);
   if (mode === "off" || claimed.includes(minutes)) return null;
   await chrome.storage.local.set({ reminderReceipt: {
     endsAt: state.endsAt, minutes: [...claimed, minutes], authorized: authorizedMinutes(prior, state.endsAt),
   } });
-  return { target: "focus-audio", mode, minutes, endsAt: state.endsAt, expiresAt: due + MAX_DELAY };
+  return { target: "focus-audio", mode, minutes, endsAt: state.endsAt, expiresAt: due + MAX_DELAY,
+    ...(mode === "voice" ? { voice: reminderVoice(voice) } : {}) };
 }
 
 export async function authorizeReminder(cue) {

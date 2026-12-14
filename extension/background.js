@@ -6,6 +6,7 @@ import { APP_ORIGINS, APP_URL, isAppUrl } from "./link.js";
 import { externalSenderAllowed, parseCommand } from "./messages.js";
 import { REVIEW_URL, reviewMessage, rotateReview } from "./reviews.js";
 import { CUSTOM_PRESET_ID, durationValues, presetSelection, presetValues, readPresets } from "./presets.js";
+import { isReminderVoice, reminderVoice } from "./reminder-clips.js";
 import { authorizeReminder, claimReminder, extendedReminderReceipt, isReminderAlarm, playReminder, reminderMode, scheduleReminders } from "./reminders.js";
 import { observeStatistics } from "./statistics.js";
 
@@ -383,15 +384,19 @@ function onCommand(message, sender, sendResponse, external = false) {
       }
       return sendResponse({ days: statistics?.days ?? {} });
     }
-    if ((popup || settingsPage) && (message?.type === "reminder-get" || message?.type === "reminder-set")) {
+    if ((popup || settingsPage) && ["reminder-get", "reminder-set", "reminder-voice-set"].includes(message?.type)) {
       if (message.type === "reminder-set") {
         if (!["voice", "sound", "off"].includes(message.mode)) return sendResponse({ error: "Invalid reminder mode." });
         await chrome.storage.local.set({ reminderMode: message.mode });
         const state = await sync();
         await bestEffort(() => scheduleReminders(state));
       }
-      const { reminderMode: mode } = await chrome.storage.local.get(["reminderMode"]);
-      return sendResponse({ mode: reminderMode(mode) });
+      if (message.type === "reminder-voice-set") {
+        if (!isReminderVoice(message.voice)) return sendResponse({ error: "Invalid reminder voice." });
+        await chrome.storage.local.set({ reminderVoice: message.voice });
+      }
+      const { reminderMode: mode, reminderVoice: voice } = await chrome.storage.local.get(["reminderMode", "reminderVoice"]);
+      return sendResponse({ mode: reminderMode(mode), voice: reminderVoice(voice) });
     }
     if ((popup || settingsPage) && message?.type === "manual-duration") {
       const current = await sync();

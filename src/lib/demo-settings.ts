@@ -1,7 +1,8 @@
 import { catchUp, setHosts } from "@/lib/breaklock";
-import { createDemoTimer, modeKey, readDemoStorage, readDemoTimer, writeDemoStorage } from "@/lib/demo-timer";
+import { createDemoTimer, modeKey, voiceKey, readDemoStorage, readDemoTimer, writeDemoStorage } from "@/lib/demo-timer";
 import { sendToExtension } from "@/lib/extension-link";
 import { CUSTOM_PRESET_ID, durationValues, presetValues, readPresets, type PresetChoice } from "../../extension/presets.js";
+import { isReminderVoice, reminderVoice } from "../../extension/reminder-clips.js";
 import { reminderMode } from "../../extension/reminders.js";
 import type { SettingsMessage } from "../../extension/settings-view.js";
 
@@ -15,17 +16,27 @@ export function readDemoPresets() {
   };
 }
 
+function demoReminderPreferences() {
+  return { mode: reminderMode(readDemoStorage(modeKey, "off")), voice: reminderVoice(readDemoStorage(voiceKey, null)) };
+}
+
 export async function requestDemoSettings(message: SettingsMessage) {
   if (message.type === "get") return catchUp(readDemoTimer(), Date.now());
   if (message.type === "presets-get") return readDemoPresets();
-  if (message.type === "reminder-get") return { mode: reminderMode(readDemoStorage(modeKey, "off")) };
+  if (message.type === "reminder-get") return demoReminderPreferences();
+  if (message.type === "reminder-voice-set") {
+    if (!isReminderVoice(message.voice)) throw new Error("Invalid reminder voice.");
+    writeDemoStorage(voiceKey, message.voice);
+    if (readDemoStorage(voiceKey, null) !== message.voice) throw new Error("Could not save the reminder voice.");
+    return demoReminderPreferences();
+  }
   if (message.type === "reminder-set") {
     const mode = reminderMode(message.mode);
     return new Promise((resolve, reject) => {
       const controller = createDemoTimer(() => {
         controller.close();
         if (readDemoStorage(modeKey, null) !== mode) reject(new Error("Could not save the reminder preference."));
-        else resolve({ mode });
+        else resolve(demoReminderPreferences());
       }, () => {});
       controller.setMode(mode);
     });

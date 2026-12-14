@@ -255,14 +255,16 @@ test("demo plays bundled voice and sound in Chromium, reschedules on extension, 
   const original = await readTimer(page);
   await page.clock.setSystemTime(original.endsAt - 180_000 + 25);
   await page.waitForFunction(() => window.demoClips.length === 1);
-  assert.match((await page.evaluate(() => window.demoClips))[0], /three-.*\.ogg$/);
+  assert.match((await page.evaluate(() => window.demoClips))[0], /eryn-three-.*\.ogg$/);
+  await settings.getByRole("combobox", { name: "Reminder voice" }).selectOption("benjamin");
+  await settings.getByText("Reminder voice saved.", { exact: true }).waitFor();
   await extend.click();
   await extend.waitFor({ state: "hidden" });
   const extended = await readTimer(page);
   assert.equal(extended.endsAt - original.endsAt, 300_000);
   await page.clock.setSystemTime(extended.endsAt - 60_000 + 25);
   await page.waitForFunction(() => window.demoClips.length === 2);
-  assert.match((await page.evaluate(() => window.demoClips))[1], /one-.*\.ogg$/);
+  assert.match((await page.evaluate(() => window.demoClips))[1], /benjamin-one-.*\.ogg$/);
 
   async function startShort(reminderMode) {
     await page.getByRole("button", { name: "Stop session" }).click();
@@ -286,7 +288,7 @@ test("demo plays bundled voice and sound in Chromium, reschedules on extension, 
   assert.equal((await page.evaluate(() => window.demoClips)).length, 3);
 });
 
-test("web Settings plays the four production clips, stops previews and preserves the running demo timer", options, async (t) => {
+test("web Settings plays the six voices and both chimes without interrupting the running demo timer", options, async (t) => {
   const { page, context, url } = await fixture(t);
   await context.addInitScript(() => {
     globalThis.previewAudio = [];
@@ -307,14 +309,24 @@ test("web Settings plays the four production clips, stops previews and preserves
   await settings.getByText("Reminder preference saved.", { exact: true }).waitFor();
   assert.match(await settings.getByText(/Your break starts in three minutes/).innerText(), /Start wrapping up your work/);
   assert.match(await settings.getByText(/One minute until your break/).innerText(), /Finish what you’re doing and get ready to rest/);
-  await shot(settings, "05-settings-voice");
-  for (const [index, minutes, clip] of [[0, 3, "three"], [1, 1, "one"], [2, 3, "chime"], [3, 1, "double-chime"]]) {
-    if (index === 2) {
+  const picker = settings.getByRole("combobox", { name: "Reminder voice" });
+  assert.equal(await picker.inputValue(), "eryn");
+  await shot(settings, "07-voice-profiles");
+  const clips = ["eryn", "benjamin", "serena"].flatMap((voice) =>
+    [[3, `${voice}-three`, voice], [1, `${voice}-one`, voice]]);
+  clips.push([3, "chime"], [1, "double-chime"]);
+  for (const [index, [minutes, clip, voice]] of clips.entries()) {
+    if (voice && index && index % 2 === 0) {
+      await picker.selectOption(voice);
+      await settings.getByText("Reminder voice saved.", { exact: true }).waitFor();
+      assert.equal(await settings.evaluate((old) => globalThis.previewAudio[old].paused, index - 1), true);
+    }
+    if (!voice && index === 6) {
       await settings.locator("input[value=sound]").check();
-      assert.equal(await settings.evaluate(() => globalThis.previewAudio[1].paused), true);
+      assert.equal(await picker.isVisible(), false);
+      assert.equal(await settings.evaluate(() => globalThis.previewAudio[5].paused), true);
       await settings.getByText("Single chime", { exact: true }).waitFor();
       await settings.getByText("Double chime", { exact: true }).waitFor();
-      await shot(settings, "05-settings-sound");
     }
     await settings.getByRole("button", { name: new RegExp(`Play preview, ${minutes} minute`) }).click();
     await settings.waitForFunction((i) => globalThis.previewAudio[i]?.currentTime > 0, index);
@@ -327,14 +339,22 @@ test("web Settings plays the four production clips, stops previews and preserves
     }, index);
     assert.match(preview.url, new RegExp(`/assets/${clip}-[^/]+\\.ogg$`));
     assert.equal(preview.playing, 1);
-    assert.ok(index < 2 ? preview.duration >= 4 && preview.duration <= 6
+    assert.ok(voice ? preview.duration >= 3.5 && preview.duration <= 5.5
       : Math.abs(preview.duration - (minutes === 3 ? 1 : 2)) < 0.15, JSON.stringify(preview));
   }
   await settings.getByRole("button", { name: "Stop preview" }).click();
   assert.equal(await settings.evaluate(() => globalThis.previewAudio.every((element) => element.paused)), true);
   await settings.locator("input[value=off]").check();
   assert.equal(await settings.getByRole("button", { name: /Play preview/ }).count(), 0);
+  assert.equal(await picker.isVisible(), false);
+  await settings.reload();
+  await settings.locator("[data-reminder]:enabled").waitFor();
+  assert.equal(await settings.locator("input[value=off]").isChecked(), true);
+  await settings.locator("input[value=voice]").check();
+  await settings.getByText("Reminder preference saved.", { exact: true }).waitFor();
+  assert.equal(await picker.inputValue(), "serena");
   await settings.setViewportSize({ width: 390, height: 844 });
+  await shot(settings, "07-voice-profiles-mobile");
   assert.equal(await settings.evaluate(() => document.documentElement.scrollWidth), 390);
   await settings.close();
   assert.equal(await page.evaluate(() => localStorage.getItem("breaklock-demo-reminder-receipt")), null);
@@ -342,3 +362,34 @@ test("web Settings plays the four production clips, stops previews and preserves
   await page.getByRole("button", { name: "+5 min", exact: true }).click();
   await page.waitForFunction((endsAt) => JSON.parse(localStorage.getItem("breaklock")).endsAt === endsAt, start.endsAt + 300_000);
 });
+
+for (const voice of ["eryn", "benjamin", "serena"]) {
+  test(`web timer schedules both ${voice} recordings across a page reload`, options, async (t) => {
+    const { page, url } = await fixture(t);
+    await page.addInitScript((chosen) => {
+      localStorage.setItem("breaklock-demo-reminder-mode", JSON.stringify("voice"));
+      localStorage.setItem("breaklock-demo-reminder-voice", JSON.stringify(chosen));
+      globalThis.scheduledVoice = [];
+      const play = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () {
+        this.addEventListener("ended", () => globalThis.scheduledVoice.push(this.currentSrc), { once: true });
+        return play.call(this);
+      };
+    }, voice);
+    await page.goto(`${url}/?demo=1`);
+    await page.getByRole("button", { name: "Start session", exact: true }).click();
+    await page.getByText("Focus session", { exact: true }).waitFor();
+    const started = await readTimer(page);
+    await page.clock.setSystemTime(started.endsAt - 180_000 + 20);
+    await page.waitForFunction(() => globalThis.scheduledVoice.length === 1);
+    assert.match((await page.evaluate(() => globalThis.scheduledVoice))[0], new RegExp(`/${voice}-three-[^/]+\\.ogg$`));
+
+    await page.reload();
+    await page.getByText("Focus session", { exact: true }).waitFor();
+    assert.equal((await readTimer(page)).endsAt, started.endsAt);
+    await page.waitForFunction(() => document.querySelector(".timer .time")?.textContent.startsWith("02:"));
+    await page.clock.setSystemTime(started.endsAt - 60_000 + 20);
+    await page.waitForFunction(() => globalThis.scheduledVoice.length === 1);
+    assert.match((await page.evaluate(() => globalThis.scheduledVoice))[0], new RegExp(`/${voice}-one-[^/]+\\.ogg$`));
+  });
+}

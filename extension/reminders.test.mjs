@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
 import { dismissFirstRun } from "../scripts/extension-browser-fixture.mjs";
+import { reminderClip } from "./reminder-clips.js";
 import { authorizeReminder, claimReminder, extendedReminderReceipt, scheduleReminders } from "./reminders.js";
 
 test("focus alarms are opt-in, bounded to reached thresholds and claimed once across restarts", async (t) => {
@@ -31,7 +32,10 @@ test("focus alarms are opt-in, bounded to reached thresholds and claimed once ac
   const one = alarms.get("focus-reminder-1");
   assert.equal(await claimReminder(short, one, 59_999), null);
   assert.equal(await claimReminder(short, one, 90_000), null);
-  assert.equal((await claimReminder(short, one, 60_001)).mode, "voice");
+  const legacy = await claimReminder(short, one, 60_001);
+  assert.equal(legacy.mode, "voice");
+  assert.equal(legacy.voice, "eryn");
+  assert.equal(reminderClip(legacy.mode, legacy.minutes, legacy.voice), "eryn-one");
   const restarted = await import("./reminders.js?restarted");
   assert.equal(await restarted.claimReminder(short, one, 60_002), null);
   await restarted.scheduleReminders(short, 65_000);
@@ -51,6 +55,27 @@ test("focus alarms are opt-in, bounded to reached thresholds and claimed once ac
   await scheduleReminders(next, 429_000);
   assert.deepEqual([...alarms.keys()], ["focus-reminder-1"]);
   assert.equal(await claimReminder(next, { name: three.name, scheduledTime: 420_000 }, 429_000), null);
+});
+
+test("both scheduled cues resolve to the selected bundled voice after worker restart", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 120_000 });
+  const saved = { phase: "work", enabled: true, workMinutes: 5, endsAt: 300_000, reminderMode: "voice" };
+  globalThis.chrome = { storage: { local: { get: async () => saved, set: async (update) => Object.assign(saved, update) } } };
+  t.after(() => { delete globalThis.chrome; });
+  const restarted = await import("./reminders.js?voice-restarted");
+  for (const voice of ["eryn", "benjamin", "serena"]) {
+    saved.reminderVoice = voice;
+    saved.reminderReceipt = null;
+    for (const [minutes, when] of [[3, 120_000], [1, 240_000]]) {
+      t.mock.timers.setTime(when);
+      const alarm = { name: `focus-reminder-${minutes}`, scheduledTime: when };
+      const cue = await restarted.claimReminder(saved, alarm);
+      assert.equal(cue.voice, voice);
+      assert.equal(reminderClip(cue.mode, cue.minutes, cue.voice), `${voice}-${minutes === 3 ? "three" : "one"}`);
+      assert.equal(await restarted.authorizeReminder(cue), true);
+      assert.equal(await claimReminder(saved, alarm), null);
+    }
+  }
 });
 
 const nativeOptions = { skip: process.env.BREAKLOCK_NATIVE_REMINDERS !== "1", timeout: 60_000 };
@@ -150,12 +175,19 @@ async function openSettings(popup) {
   return settings;
 }
 
-async function selectMode(popup, mode) {
+async function selectMode(popup, mode, voice) {
   const settings = await openSettings(popup);
   const radio = settings.locator(`input[name=reminder][value=${mode}]`);
   if (await radio.isChecked()) await radio.dispatchEvent("change");
   else await radio.check();
   await settings.getByText("Reminder preference saved.", { exact: true }).waitFor();
+  if (voice) {
+    const picker = settings.getByRole("combobox", { name: "Reminder voice" });
+    if (await picker.inputValue() !== voice) {
+      await picker.selectOption(voice);
+      await settings.getByText("Reminder voice saved.", { exact: true }).waitFor();
+    }
+  }
   await settings.close();
 }
 
@@ -166,7 +198,7 @@ async function savedMode(popup) {
   return value;
 }
 
-async function prepareCue(worker, popup, mode, minutes) {
+async function prepareCue(worker, popup, mode, minutes, voice) {
   const { endsAt, due } = await worker.evaluate((threshold) => {
     const due = Date.now() + 3_000;
     const endsAt = due + threshold * 60_000;
@@ -174,22 +206,25 @@ async function prepareCue(worker, popup, mode, minutes) {
       phase: "work", enabled: true, workMinutes: threshold + 1, endsAt,
     }).then(() => ({ endsAt, due }));
   }, minutes);
-  await selectMode(popup, mode);
+  await selectMode(popup, mode, voice);
   assert.equal(await worker.evaluate(async () => (await chrome.storage.local.get(["reminderMode"])).reminderMode), mode);
   const alarm = await worker.evaluate((name) => chrome.alarms.get(name), `focus-reminder-${minutes}`);
   assert.equal(alarm?.scheduledTime, mode === "off" ? undefined : due);
   return { endsAt, due };
 }
 
-test("native Chrome plays both voice cues and both sound patterns with the popup closed", nativeOptions, async (t) => {
+test("native Chrome plays all six voice cues and both sound patterns offline with the popup closed", nativeOptions, async (t) => {
   const launch = await audioBrowser(t);
   const { worker, context, openPopup } = await launch();
   await watchPlayback(worker);
   await worker.evaluate(() => chrome.windows.create({ url: "about:blank" }));
   await context.newPage();
-  for (const [mode, minutes] of [["sound", 3], ["sound", 1], ["voice", 3], ["voice", 1]]) {
+  await context.setOffline(true);
+  const cues = [["sound", 3], ["sound", 1], ...["eryn", "benjamin", "serena"].flatMap((voice) =>
+    [3, 1].map((minutes) => ["voice", minutes, voice]))];
+  for (const [mode, minutes, voice] of cues) {
     const popup = await openPopup();
-    const { endsAt } = await prepareCue(worker, popup, mode, minutes);
+    const { endsAt } = await prepareCue(worker, popup, mode, minutes, voice);
     await popup.close();
     const matching = await worker.evaluate(async (sessionEnd) => {
       const deadline = Date.now() + 12_000;
@@ -200,15 +235,15 @@ test("native Chrome plays both voice cues and both sound patterns with the popup
       }
       return [];
     }, endsAt);
-    assert.deepEqual(matching.map(({ message, response }) => [message.mode, message.minutes, response]),
-      [[mode, minutes, { played: true }]]);
+    assert.deepEqual(matching.map(({ message, response }) => [message.mode, message.minutes, message.voice, response]),
+      [[mode, minutes, voice, { played: true }]]);
     const result = await worker.evaluate(async () => ({
       receipt: (await chrome.storage.local.get(["reminderReceipt"])).reminderReceipt,
       contextCount: (await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] })).length,
     }));
     assert.deepEqual(result, { receipt: { endsAt, minutes: [minutes], authorized: [minutes] }, contextCount: 1 });
   }
-  assert.equal(await worker.evaluate(() => globalThis.focusAudioResults.length), 4);
+  assert.equal(await worker.evaluate(() => globalThis.focusAudioResults.length), cues.length);
 });
 
 test("native Chrome stays silent by default, after Stop, and after restarting past a cue", nativeOptions, async (t) => {
@@ -347,8 +382,8 @@ test("native Chrome Settings plays all four bundled previews without overlapping
   assert.equal(before.alarm, start.endsAt - 180_000);
 
   for (const [index, mode, minutes, clip, script] of [
-    [0, "voice", 3, "three", "Your break starts in three minutes. Start wrapping up your work."],
-    [1, "voice", 1, "one", "One minute until your break. Finish what you’re doing and get ready to rest."],
+    [0, "voice", 3, "eryn-three", "Your break starts in three minutes. Start wrapping up your work."],
+    [1, "voice", 1, "eryn-one", "One minute until your break. Finish what you’re doing and get ready to rest."],
     [2, "sound", 3, "chime", "Single chime"],
     [3, "sound", 1, "double-chime", "Double chime"],
   ]) {
@@ -368,7 +403,7 @@ test("native Chrome Settings plays all four bundled previews without overlapping
     }, index);
     assert.equal(audio.path, `/audio/${clip}.ogg`);
     assert.equal(audio.playing, 1);
-    assert.ok(mode === "voice" ? audio.duration >= 4 && audio.duration <= 6
+    assert.ok(mode === "voice" ? audio.duration >= 3.5 && audio.duration <= 5.5
       : Math.abs(audio.duration - (minutes === 3 ? 1 : 2)) < 0.15, JSON.stringify(audio));
   }
   await settings.getByRole("button", { name: "Stop preview" }).click();

@@ -2,7 +2,7 @@ import { LIMITS, normalizeHost } from "./cycle.js";
 import { addHostRow, commitHostEnter, removeHostRow, rowsForSaved } from "./hosts.js";
 import { durationValues, presetValues } from "./presets.js";
 import { reminderMode } from "./reminders.js";
-import { REMINDER_CUES, reminderClip } from "./reminder-clips.js";
+import { REMINDER_CUES, REMINDER_VOICES, reminderClip, reminderVoice } from "./reminder-clips.js";
 
 const durationFields = `
   <div class="duration">
@@ -41,6 +41,12 @@ export function settingsMarkup(mode = "extension") {
         <label class="mode"><input name="reminder" type="radio" value="sound"><span><strong>Sound reminders</strong><br><span class="note">Soft chimes at three minutes and one minute before the break.</span></span></label>
       </fieldset>
       ${mode === "demo" ? `<p class="note">Keep the timer tab open for reminders. Browsers can block or delay audio in background tabs.</p>` : ""}
+      <label data-voice-setting class="voice-setting" hidden>
+        Reminder voice
+        <select data-voice>
+          ${REMINDER_VOICES.map(({ id, label }) => `<option value="${id}">${label.replace("&", "&amp;")}</option>`).join("")}
+        </select>
+      </label>
       <div data-previews hidden>
         <div class="controls"><button type="button" data-stop-preview disabled>Stop preview</button></div>
         ${REMINDER_CUES.map(({ minutes }) => `<div class="preview">
@@ -73,6 +79,7 @@ export function mountSettings(root, { request, audioUrl, subscribe }) {
   const addPreset = query("[data-add-preset]");
   const presetStatus = query("[data-preset-status]");
   const reminder = query("[data-reminder]");
+  const voicePicker = query("[data-voice]");
   const previews = query("[data-previews]");
   const stopPreview = query("[data-stop-preview]");
   const reminderStatus = query("[data-reminder-status]");
@@ -84,6 +91,7 @@ export function mountSettings(root, { request, audioUrl, subscribe }) {
   let listed;
   let editing = null;
   let mode = "off";
+  let voice = reminderVoice();
   let modeRevision = 0;
   let playing;
   let submitting = false;
@@ -241,29 +249,49 @@ export function mountSettings(root, { request, audioUrl, subscribe }) {
     if (stopPreview) stopPreview.disabled = true;
   }
 
-  function showMode(value) {
+  function showPreferences(value, selected = voice) {
     const next = reminderMode(value);
-    if (next !== mode) stop();
+    const nextVoice = reminderVoice(selected);
+    if (next !== mode || nextVoice !== voice) stop();
     mode = next;
+    voice = nextVoice;
     if (!reminder) return;
     reminder.disabled = false;
     for (const radio of reminder.querySelectorAll("input")) radio.checked = radio.value === mode;
     previews.hidden = mode === "off";
+    voicePicker.value = voice;
+    voicePicker.parentElement.hidden = mode !== "voice";
     for (const { minutes, speech, sound } of REMINDER_CUES) {
       query(`[data-description="${minutes}"]`).textContent = mode === "voice" ? `“${speech}”` : sound;
     }
   }
 
-  on(reminder, "change", (event) => {
-    const value = event.target.value;
+  function saveReminderPreference({ type, ...fields }, nextMode, nextVoice, confirmation) {
     const revision = ++modeRevision;
-    showMode(value);
+    const previous = { mode, voice };
+    showPreferences(nextMode, nextVoice);
     status(reminderStatus, "");
     void run(reminderStatus, async () => {
-      const saved = await send("reminder-set", { mode: value });
-      if (revision === modeRevision) showMode(saved.mode);
-      status(reminderStatus, "Reminder preference saved.");
+      try {
+        const saved = await send(type, fields);
+        if (revision !== modeRevision) return;
+        showPreferences(saved.mode, saved.voice);
+        status(reminderStatus, confirmation);
+      } catch (error) {
+        if (revision !== modeRevision) return;
+        showPreferences(previous.mode, previous.voice);
+        refresh();
+        throw error;
+      }
     });
+  }
+
+  on(reminder, "change", (event) => {
+    const value = event.target.value;
+    saveReminderPreference({ type: "reminder-set", mode: value }, value, voice, "Reminder preference saved.");
+  });
+  on(voicePicker, "change", () => {
+    saveReminderPreference({ type: "reminder-voice-set", voice: voicePicker.value }, mode, voicePicker.value, "Reminder voice saved.");
   });
   on(stopPreview, "click", stop);
   for (const play of root.querySelectorAll("[data-play]")) {
@@ -271,7 +299,7 @@ export function mountSettings(root, { request, audioUrl, subscribe }) {
       if (mode === "off") return;
       stop();
       status(reminderStatus, "");
-      const preview = new Audio(audioUrl(reminderClip(mode, Number(play.dataset.play))));
+      const preview = new Audio(audioUrl(reminderClip(mode, Number(play.dataset.play), voice)));
       playing = preview;
       stopPreview.disabled = false;
       preview.addEventListener("ended", () => { if (playing === preview) stop(); }, { once: true });
@@ -379,7 +407,7 @@ export function mountSettings(root, { request, audioUrl, subscribe }) {
       }
       query("[data-host-lock]").hidden = state.phase !== "break";
       query("[data-host-count]").textContent = `(${state.allowHosts.length})`;
-      if (cue && modeRevision === revision) showMode(cue.mode);
+      if (cue && modeRevision === revision) showPreferences(cue.mode, cue.voice);
     });
   }
 

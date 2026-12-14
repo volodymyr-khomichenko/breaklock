@@ -9,6 +9,7 @@ import { demoAudioUrl } from "./demo-audio";
 const timerKey = "breaklock";
 export const statisticsKey = "breaklock-demo-statistics";
 export const modeKey = "breaklock-demo-reminder-mode";
+export const voiceKey = "breaklock-demo-reminder-voice";
 const receiptKey = "breaklock-demo-reminder-receipt";
 
 export type DemoStatistics = Statistics;
@@ -96,7 +97,7 @@ export function createDemoTimer(publish: (snapshot: DemoSnapshot) => void, audio
           if (due === null || observed.at >= due || now < due || now > due + 8_000 || receipt.minutes.includes(minutes)) continue;
           receipt.minutes.push(minutes);
           writeDemoStorage(receiptKey, receipt);
-          audio = new Audio(demoAudioUrl(reminderClip(mode, minutes)));
+          audio = new Audio(demoAudioUrl(reminderClip(mode, minutes, readDemoStorage(voiceKey, null))));
           void audio.play().catch(() => { if (!closed) audioBlocked(); });
         }
       }
