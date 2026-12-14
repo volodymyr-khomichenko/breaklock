@@ -113,7 +113,14 @@ test("real MV3 first install, Skip, pin states, Start, and service worker restar
   assert.equal(await first.getByRole("button", { name: /Start my first focus session/ }).isDisabled(), true);
   assert.equal((await stateFrom(first)).phase, "off");
   await first.bringToFront();
-  await Promise.all([first.waitForEvent("close"), first.getByRole("button", { name: "I’ll start later" }).press("Enter")]);
+  const skipped = first.waitForEvent("close");
+  try {
+    await first.getByRole("button", { name: "I’ll start later" }).press("Enter");
+  } catch (error) {
+    // The keyboard action can close Welcome before Playwright receives its reply.
+    if (!first.isClosed() || !String(error).includes("has been closed")) throw error;
+  }
+  await skipped;
   console.log("Fresh installation opened one welcome tab, and Skip left the timer off.");
 
   let popup = await fixture.openPopup();
@@ -257,6 +264,7 @@ test("native Chrome toolbar displays full minute badge labels at default scale",
   const snapshot = async (label, phase) => {
     assert.equal((await state({ type: "get" })).phase, phase);
     assert.equal(await worker.evaluate(() => chrome.action.getBadgeText({})), label);
+    assert.match(await worker.evaluate(() => chrome.action.getTitle({})), new RegExp(`— ${label.slice(0, -1)} min left`));
     assert.deepEqual(await worker.evaluate(() => chrome.action.getBadgeBackgroundColor({})),
       phase === "break" ? [17, 24, 39, 255] : [36, 73, 216, 255]);
     if (capture) {
