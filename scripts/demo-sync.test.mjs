@@ -241,6 +241,30 @@ test("demo feedback is compact, accessible, and keeps its visibility across tabs
   const rate = page.getByRole("link", { name: "Rate Breaklock" });
   const author = page.getByRole("link", { name: "Contact the author" });
   await hide.waitFor();
+  for (const [width, height] of [[1440, 900], [1366, 768], [1280, 720], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    const layout = await page.locator(".screen").evaluate((screen) => ({
+      width: document.documentElement.scrollWidth,
+      height: document.documentElement.scrollHeight,
+      main: screen.querySelector("main").getBoundingClientRect().width,
+      footer: screen.querySelector("footer").getBoundingClientRect().bottom,
+      countdown: Number.parseFloat(getComputedStyle(screen.querySelector(".countdown")).fontSize),
+      heading: Number.parseFloat(getComputedStyle(screen.querySelector(".message h1")).fontSize),
+    }));
+    assert.equal(layout.width, width, `horizontal overflow at ${width} × ${height}`);
+    assert.equal(layout.height, height, `vertical overflow at ${width} × ${height}`);
+    assert.ok(layout.main <= 768 && layout.footer <= height && layout.countdown > layout.heading);
+  }
+  // A short, narrow viewport and enlarged text need reflow and vertical access.
+  await page.setViewportSize({ width: 320, height: 480 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await author.scrollIntoViewIfNeeded();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  assert.ok(await page.evaluate(() => window.scrollY > 0));
+  const zoomedLink = await author.boundingBox();
+  assert.ok(zoomedLink.y >= 0 && zoomedLink.y + zoomedLink.height <= 480);
+  await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+  await page.setViewportSize({ width: 1040, height: 900 });
   const deadline = (await readTimer(page)).endsAt;
   const review = await page.locator(".feedback-content > p:first-child").innerText();
   assert.match(review, /^Plot twist:/);

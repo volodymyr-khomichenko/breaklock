@@ -326,6 +326,44 @@ test("feedback stays hidden across tabs, reloads and breaks without weakening th
   await page.bringToFront();
   assert.ok(await accessible("Rate Breaklock"));
   assert.ok(await accessible("Contact the author"));
+  const { nodes: feedbackNodes } = await cdp.send("Accessibility.getFullAXTree");
+  const author = feedbackNodes.find((node) => node.name?.value === "Contact the author" && !node.ignored);
+  const { object } = await cdp.send("DOM.resolveNode", { backendNodeId: author.backendDOMNodeId });
+  const layout = async () => (await cdp.send("Runtime.callFunctionOn", {
+    objectId: object.objectId,
+    returnByValue: true,
+    functionDeclaration: `function () {
+      const screen = this.closest(".screen");
+      return {
+        width: screen.scrollWidth, visibleWidth: screen.clientWidth,
+        height: screen.scrollHeight, visibleHeight: screen.clientHeight,
+        main: screen.querySelector("main").getBoundingClientRect().width,
+        footer: screen.querySelector("footer").getBoundingClientRect().bottom,
+        link: this.getBoundingClientRect().bottom,
+        top: screen.scrollTop,
+      };
+    }`,
+  })).result.value;
+
+  for (const [width, height] of [[1440, 900], [1366, 768], [1280, 720], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    const sizes = await layout();
+    assert.equal(sizes.width, sizes.visibleWidth, `horizontal overflow at ${width} × ${height}`);
+    assert.equal(sizes.height, sizes.visibleHeight, `vertical overflow at ${width} × ${height}`);
+    assert.ok(sizes.main <= 768 && sizes.footer <= height);
+  }
+  await page.setViewportSize({ width: 320, height: 480 });
+  await page.mouse.move(160, 400);
+  await page.mouse.wheel(0, 1000);
+  let sizes = await layout();
+  const scrollDeadline = Date.now() + 2500;
+  while (sizes.top === 0 && Date.now() < scrollDeadline) {
+    await delay(30);
+    sizes = await layout();
+  }
+  assert.equal(sizes.width, sizes.visibleWidth);
+  assert.ok(sizes.top > 0 && sizes.link <= 480);
+  await page.setViewportSize({ width: 360, height: 640 });
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   const { nodes: focusedNodes } = await cdp.send("Accessibility.getFullAXTree");
