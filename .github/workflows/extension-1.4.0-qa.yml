@@ -36,7 +36,7 @@ jobs:
           version="$(node -p 'require("./extension/manifest.json").version')"
           archive="$RUNNER_TEMP/breaklock/breaklock-$version-cws.zip"
           unzip -tq "$archive"
-          sha256sum "$archive"
+          sha256sum "$archive" | tee "$RUNNER_TEMP/breaklock/SHA256SUMS"
           unzip -q "$archive" -d "$RUNNER_TEMP/breaklock/extension"
           printf 'BREAKLOCK_EXTENSION_DIR=%s\n' "$RUNNER_TEMP/breaklock/extension" >> "$GITHUB_ENV"
       - name: Test the unpacked candidate in real MV3 mode
@@ -73,4 +73,6 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           BREAKLOCK_APPROVED_BUILD: ${{ vars.BREAKLOCK_APPROVED_BUILD }}
-        run: node scripts/deploy-verified-build.mjs
+        run: |
+          sha256sum -c "$RUNNER_TEMP/breaklock/SHA256SUMS"
+          node scripts/deploy-verified-build.mjs
