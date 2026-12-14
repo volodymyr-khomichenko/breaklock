@@ -99,7 +99,10 @@ const build = { version, commit, sha256, verifiedAt, status, archiveUrl };
 if (!parseVerifiedBuild(JSON.stringify(build))) throw new Error("Invalid verified archive metadata.");
 
 const [anonymous, authorized] = await Promise.all([site(archiveUrl), site(archiveUrl, true)]);
-if (![401, 403].includes(anonymous.status) || !authorized.ok || digest(Buffer.from(await authorized.arrayBuffer())) !== sha256) {
+const login = anonymous.headers.get("location") ?? "";
+const protectedDownload = [401, 403].includes(anonymous.status)
+  || (anonymous.status === 302 && login.startsWith("https://vercel.com/sso-api?"));
+if (!protectedDownload || !authorized.ok || digest(Buffer.from(await authorized.arrayBuffer())) !== sha256) {
   throw new Error("The archive did not pass access protection and byte-integrity checks.");
 }
 
