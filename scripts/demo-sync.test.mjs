@@ -89,8 +89,8 @@ test("demo presets select, create, edit, delete and persist alongside manual set
   await chooser.selectOption({ label: "Deep Work — 60 / 30 min" });
   await page.waitForFunction(() => JSON.parse(localStorage.getItem("breaklock"))?.workMinutes === 60);
   await page.getByText("60:00", { exact: true }).waitFor();
-  assert.equal(await page.getByRole("textbox", { name: "Work minutes" }).inputValue(), "60");
-  assert.equal(await page.getByRole("textbox", { name: "Rest minutes" }).inputValue(), "30");
+  assert.equal(await page.getByRole("spinbutton", { name: "Work minutes" }).inputValue(), "60");
+  assert.equal(await page.getByRole("spinbutton", { name: "Rest minutes" }).inputValue(), "30");
   await page.getByRole("button", { name: "Increase work time" }).click();
   await page.getByText("61:00", { exact: true }).waitFor();
   assert.equal(await chooser.inputValue(), "@custom");
@@ -393,3 +393,52 @@ for (const voice of ["eryn", "benjamin", "serena"]) {
     assert.match((await page.evaluate(() => globalThis.scheduledVoice))[0], new RegExp(`/${voice}-one-[^/]+\\.ogg$`));
   });
 }
+
+test("the web timer shares the popup's 320 px layout and typography", options, async (t) => {
+  const { page, context, url } = await fixture(t);
+  await page.setViewportSize({ width: 320, height: 650 });
+  await page.goto(`${url}/?demo=1`);
+  await page.getByText("Extension not connected. Website blocking is not active.").waitFor();
+  const popup = await context.newPage();
+  await popup.setViewportSize({ width: 320, height: 650 });
+  await popup.clock.setFixedTime(time);
+  const directory = process.env.BREAKLOCK_EXTENSION_DIR ?? new URL("../extension/", import.meta.url);
+  const asset = (file) => typeof directory === "string" ? join(directory, file) : new URL(file, directory);
+  await popup.route("http://breaklock-popup.test/**", async (route) => {
+    const file = new URL(route.request().url()).pathname.slice(1);
+    const mime = { html: "text/html", css: "text/css", js: "text/javascript", png: "image/png" };
+    const body = await readFile(asset(file)).catch(() => null);
+    await route.fulfill(body ? { body, contentType: mime[file.split(".").at(-1)] } : { status: 404 });
+  });
+  await popup.addInitScript(() => {
+    let state = { enabled: false, phase: "off", workMinutes: 30, breakMinutes: 15, endsAt: null, allowHosts: [] };
+    Object.defineProperty(globalThis.chrome, "runtime", { value: {
+      async sendMessage(message) {
+        if (message.type === "presets-get") return { presets: [] };
+        if (message.type === "enable") state = { ...state, enabled: true, phase: "work", endsAt: Date.now() + 30 * 60_000 };
+        return state;
+      },
+    } });
+  });
+  await popup.goto("http://breaklock-popup.test/popup.html");
+
+  const dimensions = (target, selectors) => target.evaluate((keys) => keys.map((key) => {
+    const node = document.querySelector(key);
+    const box = node.getBoundingClientRect();
+    const style = getComputedStyle(node);
+    return [key, box.x, box.y, box.width, box.height, style.fontFamily, style.fontSize,
+      style.fontWeight, style.lineHeight, style.color, style.backgroundColor];
+  }), selectors);
+  const start = (target) => target.getByRole("button", { name: "Start session", exact: true });
+  await start(popup).waitFor();
+  const core = [".brand", ".phase", ".time", ".slogan", ".hint", ".timer > .action"];
+  const idle = [...core, ".settings .row", ".settings .row + .row", ".step button", ".step input"];
+  assert.deepEqual(await dimensions(page, idle), await dimensions(popup, idle));
+  assert.equal((await dimensions(page, [".time"]))[0][6], "66px");
+  await Promise.all([start(page).click(), start(popup).click()]);
+  for (const target of [page, popup]) await target.getByRole("button", { name: "+5 min", exact: true }).waitFor();
+  const active = [...core, ".progress", ".end", ".extend-focus"];
+  assert.deepEqual(await dimensions(page, active), await dimensions(popup, active));
+  assert.equal((await dimensions(page, [".time"]))[0][6], "80px");
+  await popup.close();
+});

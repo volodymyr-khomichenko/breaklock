@@ -48,7 +48,7 @@ The extension copies of the four PNG icons live in `extension/icons/` and must s
 
 ## Interface
 
-The approved timer appearance before Task 05 is the visual reference (commit `7786451a109617282ebe842d1af6c6800cb40c79`). New controls follow that design. Changes to approved typography, colors, spacing, layout, or components require Product Owner approval.
+The approved visual reference is the audited Breaklock 1.3.24 Store popup (commit `6124fac32cb9c7931d7e2f1e0d5af4271e2374db`). The web timer and the extension popup share `extension/popup.css` so the timer hierarchy and proportions match at the same width. New controls follow that design. Changes to approved typography, colors, spacing, layout, or components require Product Owner approval.
 
 - The 320 px popup uses the Clean Focus interface with the approved logo, phase heading, countdown, session copy, and full-width Open App button. While idle, Session Settings keeps the Work and Rest steppers, followed by the compact Focus Presets selector. Settings and Statistics open in separate tabs from their header icons.
 - The standalone window is 420×760 and uses the same interface. It shows the next break time during a focus session, and says clearly when the extension is not connected and website blocking is not active.

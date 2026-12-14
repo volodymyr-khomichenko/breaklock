@@ -1,33 +1,138 @@
-#choice { display: grid; gap: 8px; }
-
-.choice { display: flex; gap: 8px; }
-
-.choice .primary,
-.choice .secondary { width: auto; flex: 1; }
-
-.ask {
-  margin: 0;
-  text-align: center;
-  font-size: 14px;
-}
-
-button:disabled { opacity: 0.55; cursor: default; }
-
-.secondary {
+/* The 1.3.24 Store popup is the reference for both timer surfaces. */
+.popup {
+  --accent: #2449d8;
+  --ink: #111827;
+  --muted: #526071;
+  --line: #dce1ea;
+  --mist: #f4f6fa;
   background: #fff;
-  color: #111827;
-  border: 1px solid var(--line);
+  color: var(--ink);
+  font: 16px/normal Roboto, Arial, sans-serif;
 }
+
+.popup *, .popup *::before, .popup *::after { box-sizing: border-box; }
+.popup [hidden] { display: none !important; }
+
+.popup > main {
+  width: 100%;
+  margin: 0;
+  padding: 18px;
+  display: grid;
+  gap: 12px;
+}
+
+.popup .brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.popup .brand img { width: 28px; height: 28px; }
+.popup .brand small { display: none; }
+.popup .panel { background: white; border: 0; border-radius: 12px; padding: 0; }
+
+.popup .phase, .popup .label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+}
+
+.popup .phase { color: var(--accent); text-align: center; margin: 4px 0 10px; }
+.popup .time {
+  margin: 12px 0 20px;
+  font-size: 66px;
+  font-weight: 700;
+  letter-spacing: -.055em;
+  line-height: 1;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.popup .live .time { font-size: 80px; }
+
+.popup .slogan { margin: 20px 0 6px; font-size: 16px; font-weight: 700; text-align: center; }
+.popup .caption, .popup .hint { color: var(--muted); line-height: 1.5; text-align: center; }
+.popup .end { position: relative; }
+.popup .caption { margin: 12px 0; font-size: 12px; }
+.popup .hint { margin: 11px 0; font-size: 11px; }
+
+.popup .progress { width: 85%; height: 4px; margin: 12px auto; border-radius: 2px; background: var(--line); overflow: hidden; }
+.popup .progress i { display: block; height: 100%; background: var(--accent); }
+.popup .next .label { margin: 11px 0; }
+
+.popup button, .popup input { font: inherit; color: inherit; }
+.popup button {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 2px 6px;
+  min-height: 36px;
+  background: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+.popup button:disabled { opacity: .55; cursor: default; }
+.popup button:focus-visible, .popup input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.popup .primary, .popup .secondary, .popup .open-app { width: 100%; height: 44px; font-size: 14px; }
+.popup .primary { border: 0; background: var(--accent); color: #fff; }
+.popup .open-app { display: flex; align-items: center; justify-content: center; gap: 8px; height: 38px; background: var(--mist); color: var(--accent); }
+.popup .open-app svg { width: 16px; height: 16px; }
+
+.popup .row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: var(--mist);
+  font-size: 13px;
+}
+.popup .step { display: flex; align-items: center; gap: 7px; }
+.popup .step button { width: 26px; min-height: 26px; }
+.popup .step input {
+  width: 35px;
+  border: 0;
+  padding: 1px 2px;
+  background: transparent;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  appearance: textfield;
+}
+.popup .step input::-webkit-inner-spin-button { appearance: none; }
+
+.popup #choice { display: grid; gap: 8px; }
+.popup .choice { display: flex; gap: 8px; }
+.popup .choice .primary, .popup .choice .secondary { width: auto; flex: 1; }
+.popup .ask { margin: 0; text-align: center; font-size: 14px; }
+/* The extra action fits beside the original caption without growing its line box. */
+.popup .extend-focus.secondary {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: auto;
+  height: auto;
+  min-height: 28px;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+@media (max-width: 275px) {
+  .popup .extend-focus.secondary { position: static; transform: none; margin-inline-start: 6px; }
+}
+.popup .footer { padding: 4px; color: var(--muted); font-size: 9px; letter-spacing: 1.4px; text-align: center; }
 
 .popup:has(#setup:not([hidden])) { max-width: 100%; }
-
-.popup:has(#setup:not([hidden])) main { padding: 10px 14px; gap: 6px; }
+.popup:has(#setup:not([hidden])) > main { padding: 10px 14px; gap: 6px; }
 .popup:has(#setup:not([hidden])) .brand { padding-bottom: 8px; }
 .popup:has(#setup:not([hidden])) .phase { margin: 2px 0 6px; }
 .popup:has(#setup:not([hidden])) .time { font-size: 54px; margin: 6px 0 10px; }
 .popup:has(#setup:not([hidden])) .slogan { margin: 12px 0 6px; }
 .popup:has(#setup:not([hidden])) .hint { margin: 6px 0; }
-.popup:has(#setup:not([hidden])) details { margin-top: 4px; }
-
-#acknowledge-setup { height: auto; min-height: 44px; padding: 8px 12px; }
-#preset-status { color: #9f1239; }
+.popup #acknowledge-setup { height: auto; min-height: 44px; padding: 8px 12px; }
+.popup #preset-status { color: #9f1239; }

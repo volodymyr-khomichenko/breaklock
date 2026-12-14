@@ -21,6 +21,7 @@ import navigationCss from "../../extension/navigation.css?inline";
 import { progressPercent, unlockLabel, type BreakSet } from "../../extension/break-sets.js";
 import { mountWelcome, welcomeMarkup } from "../../extension/welcome-view.js";
 import welcomeCss from "../../extension/welcome.css?inline";
+import popupCss from "../../extension/popup.css?inline";
 import sessionCss from "../session.css?inline";
 
 const CANONICAL_URL = "https://breaklock-two.vercel.app/";
@@ -390,117 +391,120 @@ function Timer({ companion, standalone = false }: { companion: boolean; standalo
   const setupPending = link === "on" && !running && setupRequiredVersion;
   const session = (
     <>
-      <style>{sessionCss + navigationCss}</style>
-      <div className={companion ? "session-root app" : "session-root"}>
-        <header className="brand">
-          <img src="/brand/logo-mark.svg" alt="" />
-          Breaklock
-          <div><small>Pomodoro & Deep Work Timer</small></div>
-          {link === "on" || demo ? <nav className="timer-nav" aria-label="Timer pages">
-            <a href={demo ? "/settings" : "/settings?app=1"} target="_blank" rel="noopener" title="Settings" aria-label="Settings">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="white"/><circle cx="15" cy="17" r="2.5" fill="white"/></svg>
-            </a>
-            {demo && <a href="/statistics" target="_blank" rel="noopener" title="Statistics" aria-label="Statistics"
-              onClick={() => demoTimer.current?.flush()}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M7 15v-4m5 4V5m5 10V8"/></svg>
-            </a>}
-          </nav> : null}
-        </header>
-        <section className={running ? "panel timer live" : "panel timer"}>
-          <p className="phase">{locked ? "Break" : state.phase === "work" ? "Focus session" : "Ready to focus"}</p>
-          <p className="time">{time}</p>
-          <div className="progress" hidden={!running}>
-            <i style={{ width: `${progress}%` }} />
-          </div>
-          <p className="caption end" hidden={!running || state.endsAt == null}>
-            {locked ? "Screen unlocks at" : "Next break at"} <strong>{state.endsAt ? unlockLabel(state.endsAt, now) : ""}</strong>
-            {state.phase === "work" && !state.focusExtended && !asking ? (
-              <button type="button" className="secondary extend-focus" onClick={extend}
-                disabled={extending || displayMs <= 0 || (linkedRef.current && link !== "on")}>
-                +5 min
-              </button>
-            ) : null}
-          </p>
-          {slogan ? <h2 className="slogan">{slogan}</h2> : null}
-          <p className="hint">{hint}</p>
-          {setupPending ? (
-            <div>
-              <h2 className="slogan">One-time setup</h2>
-              <p className="hint">Before starting your first session after installing or updating Breaklock, save your work and manually reload your open tabs.</p>
-              <p className="hint">Breaklock never reloads tabs automatically and cannot verify which tabs you reloaded.</p>
-              <button
-                type="button"
-                className="action primary"
-                onClick={() => {
-                  void sendToExtension({ type: "acknowledge-setup", version: setupPending }).then((remote) => {
-                    if (remote) showRemote(remote);
-                  });
-                }}
-              >
-                I’ve saved and reloaded my tabs
-              </button>
+      <style>{popupCss + navigationCss + sessionCss}</style>
+      <div className={companion ? "session-root popup app" : "session-root popup"}>
+        <main>
+          <header className="brand">
+            <img src="/brand/icon32.png" alt="" width={28} height={28} />
+            Breaklock
+            <div><small>Pomodoro & Deep Work Timer</small></div>
+            {link === "on" || demo ? <nav className="timer-nav" aria-label="Timer pages">
+              <a href={demo ? "/settings" : "/settings?app=1"} target="_blank" rel="noopener" title="Settings" aria-label="Settings">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="white"/><circle cx="15" cy="17" r="2.5" fill="white"/></svg>
+              </a>
+              {demo && <a href="/statistics" target="_blank" rel="noopener" title="Statistics" aria-label="Statistics"
+                onClick={() => demoTimer.current?.flush()}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M7 15v-4m5 4V5m5 10V8"/></svg>
+              </a>}
+            </nav> : null}
+          </header>
+          <section className={running ? "panel timer live" : "panel timer"}>
+            <p className="phase">{locked ? "Break" : state.phase === "work" ? "Focus session" : "Ready to focus"}</p>
+            <p className="time">{time}</p>
+            <div className="progress" hidden={!running}>
+              <i style={{ width: `${progress}%` }} />
             </div>
-          ) : asking && state.phase === "work" ? (
-            <div>
-              <p className="ask">Start a break?</p>
-              <div className="choice">
-                <button type="button" className="primary" onClick={() => stop(true)}>
-                  Start break
+            <p className="caption end" hidden={!running || state.endsAt == null}>
+              {locked ? "Screen unlocks at" : "Next break at"} <strong>{state.endsAt ? unlockLabel(state.endsAt, now) : ""}</strong>
+              {state.phase === "work" && !state.focusExtended && !asking ? (
+                <button type="button" className="secondary extend-focus" onClick={extend}
+                  disabled={extending || displayMs <= 0 || (linkedRef.current && link !== "on")}>
+                  +5 min
                 </button>
-                <button type="button" className="secondary" onClick={() => stop(false)}>
-                  Just stop
+              ) : null}
+            </p>
+            {slogan ? <h2 className="slogan">{slogan}</h2> : null}
+            <p className="hint">{hint}</p>
+            {setupPending ? (
+              <div id="setup">
+                <h2 className="slogan">One-time setup</h2>
+                <p className="hint">Before starting your first session after installing or updating Breaklock, save your work and manually reload your open tabs.</p>
+                <p className="hint">Breaklock never reloads tabs automatically and cannot verify which tabs you reloaded.</p>
+                <button
+                  type="button"
+                  id="acknowledge-setup"
+                  className="action primary"
+                  onClick={() => {
+                    void sendToExtension({ type: "acknowledge-setup", version: setupPending }).then((remote) => {
+                      if (remote) showRemote(remote);
+                    });
+                  }}
+                >
+                  I’ve saved and reloaded my tabs
                 </button>
               </div>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={toggle}
-              disabled={locked || (state.phase === "off" && (!canStart || starting))}
-              className={state.phase === "off" ? "action primary" : "action secondary"}
-            >
-              {starting ? "Starting…" : state.phase === "off" ? "Start session" : locked ? "Locked" : "Stop session"}
-            </button>
-          )}
-          {startFailed && !running && !setupPending ? (
-            <p className="hint" role="status">The extension did not confirm the start. Try again when it is connected.</p>
-          ) : null}
-        </section>
-        {!running ? (
-          <section className="panel settings">
-            <span className="label">Session settings</span>
-            <MinuteRow label="Work" value={workDraft ?? String(state.workMinutes)} min={1} max={180}
-              decLabel="Decrease work time" incLabel="Increase work time" disabled={!canStart}
-              onDraft={setWorkDraft} onCommit={(raw) => changeDuration("work", raw)} onStep={(delta) => changeDuration("work", "", delta)} />
-            <MinuteRow label="Rest" value={breakDraft ?? String(state.breakMinutes)} min={1} max={120}
-              decLabel="Decrease rest time" incLabel="Increase rest time" disabled={!canStart}
-              onDraft={setBreakDraft} onCommit={(raw) => changeDuration("break", raw)} onStep={(delta) => changeDuration("break", "", delta)} />
-            {!setupPending && canStart ? <div className="preset-picker">
-              <header>
-                <label className="label" htmlFor="preset-choice">Focus presets</label>
-                {demo && <a href="/settings#focus-presets" target="_blank" rel="noopener">Manage presets</a>}
-              </header>
-              <select id="preset-choice" aria-describedby="preset-duration-label" value={choices.id}
-                onChange={(event) => applyPreset(event.target.value)}>
-                {choices.options.map((option) => <option key={option.id} value={option.id}>{presetLabel(option)}</option>)}
-              </select>
-              <p id="preset-duration-label">Focus / Break duration</p>
-            </div> : null}
+            ) : asking && state.phase === "work" ? (
+              <div id="choice">
+                <p className="ask">Start a break?</p>
+                <div className="choice">
+                  <button type="button" className="primary" onClick={() => stop(true)}>
+                    Start break
+                  </button>
+                  <button type="button" className="secondary" onClick={() => stop(false)}>
+                    Just stop
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={toggle}
+                disabled={locked || (state.phase === "off" && (!canStart || starting))}
+                className={state.phase === "off" ? "action primary" : "action secondary"}
+              >
+                {starting ? "Starting…" : state.phase === "off" ? "Start session" : locked ? "Locked" : "Stop session"}
+              </button>
+            )}
+            {startFailed && !running && !setupPending ? (
+              <p className="hint" role="status">The extension did not confirm the start. Try again when it is connected.</p>
+            ) : null}
           </section>
-        ) : null}
-        {audioBlocked && demo && <p className="note" role="status">Your browser blocked reminder audio. Check this tab’s sound settings.</p>}
-        <section className="panel next" hidden={state.phase !== "work"}>
-          <p className="label">Next recovery block</p>
-          <strong>{state.breakMinutes}-minute break</strong>
-        </section>
-        {link === "unknown" ? null : (
-          <p className={link === "on" ? "connection" : "connection off"}>
-            {link === "on" ? "Extension connected" : companion || link === "lost"
-              ? "Connect the extension to start a session."
-              : "Extension not connected. Website blocking is not active."}
-          </p>
-        )}
-        <footer className="footer">DEEP WORK. REAL BREAKS.</footer>
+          {!running ? (
+            <section className="panel settings">
+              <span className="label">Session settings</span>
+              <MinuteRow label="Work" value={workDraft ?? String(state.workMinutes)} min={1} max={180}
+                decLabel="Decrease work time" incLabel="Increase work time" disabled={!canStart}
+                onDraft={setWorkDraft} onCommit={(raw) => changeDuration("work", raw)} onStep={(delta) => changeDuration("work", "", delta)} />
+              <MinuteRow label="Rest" value={breakDraft ?? String(state.breakMinutes)} min={1} max={120}
+                decLabel="Decrease rest time" incLabel="Increase rest time" disabled={!canStart}
+                onDraft={setBreakDraft} onCommit={(raw) => changeDuration("break", raw)} onStep={(delta) => changeDuration("break", "", delta)} />
+              {!setupPending && canStart ? <div className="preset-picker">
+                <header>
+                  <label className="label" htmlFor="preset-choice">Focus presets</label>
+                  {demo && <a href="/settings#focus-presets" target="_blank" rel="noopener">Manage presets</a>}
+                </header>
+                <select id="preset-choice" aria-describedby="preset-duration-label" value={choices.id}
+                  onChange={(event) => applyPreset(event.target.value)}>
+                  {choices.options.map((option) => <option key={option.id} value={option.id}>{presetLabel(option)}</option>)}
+                </select>
+                <p id="preset-duration-label">Focus / Break duration</p>
+              </div> : null}
+            </section>
+          ) : null}
+          {audioBlocked && demo && <p className="note" role="status">Your browser blocked reminder audio. Check this tab’s sound settings.</p>}
+          <section className="panel next" hidden={state.phase !== "work"}>
+            <p className="label">Next recovery block</p>
+            <strong>{state.breakMinutes}-minute break</strong>
+          </section>
+          {link === "unknown" ? null : (
+            <p className={link === "on" ? "connection" : "connection off"}>
+              {link === "on" ? "Extension connected" : companion || link === "lost"
+                ? "Connect the extension to start a session."
+                : "Extension not connected. Website blocking is not active."}
+            </p>
+          )}
+          <footer className="footer">DEEP WORK. REAL BREAKS.</footer>
+        </main>
       </div>
     </>
   );
@@ -540,6 +544,7 @@ function MinuteRow({
         </button>
         <input
           aria-label={`${label} minutes`}
+          type="number"
           inputMode="numeric"
           min={min}
           max={max}
