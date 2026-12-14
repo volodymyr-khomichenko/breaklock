@@ -54,12 +54,19 @@ jobs:
           npm run build
           node --test scripts/verified-build.test.mjs
           BREAKLOCK_REAL_DEMO_REVIEW=1 node --test --test-isolation=none scripts/demo-sync.test.mjs scripts/extend-focus.test.mjs scripts/onboarding-demo.test.mjs scripts/web-release.test.mjs
-      - name: Check the live feedback destinations
+      - name: Check the live Store review URL
         if: ${{ !cancelled() }}
         run: |
           curl --location --silent --show-error --max-time 15 --output /dev/null --write-out 'Store reviews HTTP %{http_code}\n' 'https://chromewebstore.google.com/detail/mjjidmlampekflkmmdamechmpkidpngf/reviews'
-          contact="$(curl --fail --location --silent --show-error --max-time 20 --output /dev/null --write-out '%{url_effective}' 'https://khomichenko.com/contact-me/')"
+      - name: Probe the author's live contact site
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          # Browser regressions verify the exact URL and break policy with a
+          # controlled response. This probe reports external service availability.
+          contact="$(curl -4 --fail --location --silent --show-error --connect-timeout 10 --max-time 20 --output /dev/null --write-out '%{url_effective}' 'https://khomichenko.com/contact-me/')"
           test "$contact" = 'https://khomichenko.com/contact-me/'
+          printf 'Author contact reachable at %s\n' "$contact"
       - name: Verify real Chrome installation and onboarding
         if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         run: |

@@ -117,6 +117,12 @@ async function fixture(t, url, frameContext) {
       const state = await commands.evaluate(() => chrome.runtime.sendMessage({ type: "get" }));
       assert.equal(state.phase, "break", JSON.stringify(state));
     },
+    async tabs() {
+      return commands.evaluate(() => chrome.tabs.query({}));
+    },
+    async closeTab(id) {
+      await commands.evaluate((tabId) => chrome.tabs.remove(tabId), id);
+    },
     async shorten() {
       await worker.evaluate(() => chrome.storage.local.set({ endsAt: Date.now() + 500 }));
     },
@@ -300,7 +306,7 @@ test("feedback stays hidden across tabs, reloads and breaks without weakening th
   ...testOptions, skip: domFixture && "Requires a real MV3 worker and local extension storage",
 }, async (t) => {
   const url = await serve(t, () => "<!doctype html><input id='draft' value='draft'><button>Website button</button>");
-  const { page, load, start, stop, open } = await fixture(t, url);
+  const { page, load, start, stop, open, tabs, closeTab } = await fixture(t, url);
   const context = page.context();
   await context.route("https://khomichenko.com/**", (route) => route.fulfill({
     contentType: "text/html",
@@ -322,17 +328,34 @@ test("feedback stays hidden across tabs, reloads and breaks without weakening th
   assert.ok(await accessible("Contact the author"));
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
-  const opening = context.waitForEvent("page");
+  const { nodes: focusedNodes } = await cdp.send("Accessibility.getFullAXTree");
+  assert.ok(focusedNodes.some((node) => node.name?.value === "Contact the author" &&
+    node.properties?.some((property) => property.name === "focused" && property.value?.value === true)));
+  const previousTabs = new Set((await tabs()).map(({ id }) => id));
   await page.keyboard.press("Enter");
-  const contact = await opening;
-  await contact.waitForURL(AUTHOR_CONTACT_URL);
+  // tabs.query reports the target while DNS is still pending. Test Chrome's
+  // tab-opening behavior independently of the author's live server.
+  let opened;
+  const openingDeadline = Date.now() + 6000;
+  do {
+    opened = (await tabs()).find(({ id }) => !previousTabs.has(id));
+    if (!opened) await delay(50);
+  } while (!opened && Date.now() < openingDeadline);
+  assert.equal(opened?.pendingUrl || opened?.url, AUTHOR_CONTACT_URL);
+  assert.equal((await tabs()).filter(({ id }) => !previousTabs.has(id)).length, 1);
+  await closeTab(opened.id);
+
+  const contact = await context.newPage();
+  await contact.goto(AUTHOR_CONTACT_URL);
   await contact.getByRole("textbox", { name: "Contact message" }).fill("A suggestion");
   assert.equal(await contact.locator(cover).count(), 0);
   await contact.evaluate(() => history.pushState(null, "", "/elsewhere/"));
   await contact.locator(cover).waitFor();
   await contact.close();
+  await page.reload();
+  await page.locator(cover).waitFor();
   await page.bringToFront();
-  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Space");
   assert.ok(await accessible("Show feedback area"));
   assert.equal(await accessible("Rate Breaklock"), false);
