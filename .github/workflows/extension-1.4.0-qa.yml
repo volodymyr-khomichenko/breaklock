@@ -4,6 +4,10 @@ on:
   push:
     branches: [release/1.4.0-find-your-rhythm]
 
+concurrency:
+  group: breaklock-verified-delivery
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -29,8 +33,11 @@ jobs:
         id: package
         run: |
           BREAKLOCK_PACKAGE_DIR="$RUNNER_TEMP/breaklock" npm run pack:extension
-          unzip -tq "$RUNNER_TEMP/breaklock/breaklock-1.4.0-cws.zip"
-          unzip -q "$RUNNER_TEMP/breaklock/breaklock-1.4.0-cws.zip" -d "$RUNNER_TEMP/breaklock/extension"
+          version="$(node -p 'require("./extension/manifest.json").version')"
+          archive="$RUNNER_TEMP/breaklock/breaklock-$version-cws.zip"
+          unzip -tq "$archive"
+          sha256sum "$archive"
+          unzip -q "$archive" -d "$RUNNER_TEMP/breaklock/extension"
           printf 'BREAKLOCK_EXTENSION_DIR=%s\n' "$RUNNER_TEMP/breaklock/extension" >> "$GITHUB_ENV"
       - name: Test the unpacked candidate in real MV3 mode
         run: |
@@ -42,7 +49,10 @@ jobs:
       - name: Build and exercise the web demo
         if: ${{ !cancelled() }}
         run: |
+          npm run typecheck
+          npm run lint
           npm run build
+          node --test scripts/verified-build.test.mjs
           BREAKLOCK_REAL_DEMO_REVIEW=1 node --test --test-isolation=none scripts/demo-sync.test.mjs scripts/extend-focus.test.mjs scripts/onboarding-demo.test.mjs scripts/web-release.test.mjs
       - name: Check the live Store review URL
         if: ${{ !cancelled() }}
@@ -58,3 +68,9 @@ jobs:
           name: breaklock-chrome-toolbar
           path: ${{ runner.temp }}/breaklock-toolbar/*.png
           if-no-files-found: error
+      - name: Deploy verified archive and demo
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          BREAKLOCK_APPROVED_BUILD: ${{ vars.BREAKLOCK_APPROVED_BUILD }}
+        run: node scripts/deploy-verified-build.mjs

@@ -24,9 +24,11 @@ import welcomeCss from "../../extension/welcome.css?inline";
 import popupCss from "../../extension/popup.css?inline";
 import sessionCss from "../session.css?inline";
 
+import { formatVerifiedTime, parseVerifiedBuild } from "@/lib/verified-build";
+
 const CANONICAL_URL = "https://breaklock-two.vercel.app/";
-const EXTENSION_VERSION = "1.3.24";
-const ARCHIVE_URL = `https://breaklock-5tq57lz6h-volodymyrkhomichenko.vercel.app/__breaklock_technical/breaklock-${EXTENSION_VERSION}-cws.zip`;
+const verifiedBuild = parseVerifiedBuild(import.meta.env.VITE_BREAKLOCK_VERIFIED_BUILD);
+const previousArchive = "https://breaklock-5tq57lz6h-volodymyrkhomichenko.vercel.app/__breaklock_technical/breaklock-1.3.24-cws.zip";
 
 type TimerSearch = { app?: "1"; demo?: "1" | "onboarding" };
 
@@ -58,14 +60,34 @@ function Home() {
   if (demo === "onboarding") return <WelcomeDemo />;
   if (app || demo) return <Timer key={app ? "app" : "demo"} companion={app === "1"} />;
 
+  return <DownloadDashboard />;
+}
+
+function DownloadDashboard() {
+  const [localTime, setLocalTime] = useState<string>();
+  useEffect(() => {
+    if (verifiedBuild) setLocalTime(formatVerifiedTime(verifiedBuild.verifiedAt));
+  }, []);
+
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-sm flex-col items-center justify-center px-6 py-12 text-center">
       <img src="/brand/logo-mark.svg" alt="" width={48} height={48} className="size-12" />
       <h1 className="mt-4 text-3xl font-semibold tracking-tight text-ink">Breaklock</h1>
-      <p className="mt-2 text-sm text-muted">Version {EXTENSION_VERSION}</p>
+      <p className="mt-2 text-sm text-muted">Version {verifiedBuild?.version ?? "1.3.24"}</p>
+      {verifiedBuild && (
+        <div className="mt-2 space-y-1 text-sm text-muted">
+          <p>{verifiedBuild.status} · <code title={verifiedBuild.commit}>{verifiedBuild.commit.slice(0, 7)}</code></p>
+          <p>
+            Last updated{" "}
+            <time dateTime={verifiedBuild.verifiedAt}>
+              {localTime ?? `${formatVerifiedTime(verifiedBuild.verifiedAt, "UTC")} UTC`}
+            </time>
+          </p>
+        </div>
+      )}
       <div className="mt-8 grid w-full gap-3">
         <a
-          href={ARCHIVE_URL}
+          href={verifiedBuild?.archiveUrl ?? previousArchive}
           referrerPolicy="no-referrer"
           className="flex h-12 items-center justify-center rounded bg-pine px-4 text-sm font-bold text-paper"
         >
