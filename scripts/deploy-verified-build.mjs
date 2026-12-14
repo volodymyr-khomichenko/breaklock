@@ -27,8 +27,8 @@ async function api(path, method = "GET", body) {
     signal: AbortSignal.timeout(30_000),
   });
   if (!response.ok) throw new Error(`Vercel ${method} ${path} returned HTTP ${response.status}.`);
-  const payload = await response.text();
-  return payload ? JSON.parse(payload) : null;
+  if (method === "POST" && path.includes("/promote/")) return;
+  return response.json();
 }
 
 async function ready(id) {
@@ -81,12 +81,16 @@ const archivePath = `/__breaklock_technical/${basename(file)}`;
 const archiveDeployment = await api("/v13/deployments", "POST", {
   name: "breaklock",
   project,
-  files: [{ file: archivePath.slice(1), data: zip.toString("base64"), encoding: "base64" }],
-  projectSettings: { framework: null, installCommand: "", buildCommand: "", outputDirectory: "." },
+  target: "staging",
+  autoAssignCustomDomains: false,
+  files: [{ file: `public${archivePath}`, data: zip.toString("base64"), encoding: "base64" }],
+  projectSettings: { framework: null, installCommand: "", buildCommand: "", outputDirectory: "public" },
   meta: { breaklockCommit: commit, breaklockArchiveSha256: sha256 },
 });
 const archive = await ready(archiveDeployment.id);
-if (archive.target === "production") throw new Error("Expected a protected archive deployment without a production alias.");
+if (archive.target === "production" || archive.alias?.length) {
+  throw new Error("Unexpected archive domain assignment. The public demo was not updated.");
+}
 const archiveUrl = `https://${archive.url}${archivePath}`;
 const approvedStatus = (process.env.BREAKLOCK_APPROVED_BUILD ?? "").split(":");
 const status = approvedStatus[0] === commit && ["Release Candidate", "Released"].includes(approvedStatus[1])
