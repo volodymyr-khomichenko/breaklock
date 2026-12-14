@@ -345,6 +345,7 @@ test("web Settings plays the six voices and both chimes without interrupting the
   await settings.getByRole("button", { name: "Stop preview" }).click();
   assert.equal(await settings.evaluate(() => globalThis.previewAudio.every((element) => element.paused)), true);
   await settings.locator("input[value=off]").check();
+  await settings.getByText("Reminder preference saved.", { exact: true }).waitFor();
   assert.equal(await settings.getByRole("button", { name: /Play preview/ }).count(), 0);
   assert.equal(await picker.isVisible(), false);
   await settings.reload();
