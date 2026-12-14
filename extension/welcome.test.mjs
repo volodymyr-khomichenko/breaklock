@@ -156,9 +156,21 @@ test("real MV3 first install, Skip, pin states, Start, and service worker restar
   await rest.fill("6");
   assert.match(await start.innerText(), /24 min/);
   assert.equal(await start.isDisabled(), true);
-  await welcome.getByRole("checkbox", { name: "I’ve saved and reloaded my tabs" }).check();
+  // Use the foreground tab and real keyboard activation in the Xvfb profile.
+  await welcome.bringToFront();
+  const acknowledgement = welcome.getByRole("checkbox", { name: "I’ve saved and reloaded my tabs" });
+  assert.equal(await acknowledgement.isChecked(), false);
+  await acknowledgement.press("Space");
+  assert.equal(await acknowledgement.isChecked(), true);
+  assert.equal(await start.isEnabled(), true);
   const before = Date.now();
-  await Promise.all([welcome.waitForEvent("close"), start.click()]);
+  const started = welcome.waitForEvent("close");
+  try {
+    await start.press("Enter");
+  } catch (error) {
+    if (!welcome.isClosed() || !String(error).includes("has been closed")) throw error;
+  }
+  await started;
   const active = await stateFrom(popup);
   assert.equal(active.phase, "work");
   assert.equal(active.workMinutes, 24);
