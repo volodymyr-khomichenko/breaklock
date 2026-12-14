@@ -10,16 +10,29 @@ Brand rules live in `BRAND.md`. Do not redraw the files in `public/brand/`.
 
 ### Verified technical downloads
 
-The development delivery workflow packages and tests the extension from the
-delivery commit. It creates an immutable archive deployment under Vercel
-Authentication, checks its SHA-256 and anonymous access, then builds and verifies
-the companion for that commit before promoting it. The dashboard uses the UTC
-verification timestamp captured by the workflow and formats it in the browser's
-time zone. Previous archive deployments and their URLs are retained.
+GitHub Actions tests the exact release-branch commit, packages the extension,
+and checks the ZIP digest before and after testing. The ZIP stays out of Git,
+public deployment files, and GitHub Actions artifacts.
 
-Configure `VERCEL_TOKEN` and `VERCEL_AUTOMATION_BYPASS_SECRET` in GitHub Actions
-for the authorized Breaklock delivery branch. The bypass is used only by the
-workflow's private smoke requests. The public dashboard links to the normal
-Vercel Authentication URL. The default label is Development Build. After formal
-approval, `BREAKLOCK_APPROVED_BUILD` may specify the full approved commit SHA
-followed by `:Release Candidate` or `:Released`.
+After a successful development iteration, the Developer uses the connected
+Vercel account to deliver the verified commit:
+
+1. Wait for the exact commit's GitHub Actions run to pass. Rebuild the ZIP,
+   check its integrity, and match its SHA-256 to the CI log.
+2. Check Vercel Authentication before uploading. Give new archive bytes an
+   immutable protected deployment URL without a public domain. Reuse an existing
+   protected archive if its bytes match the verified digest. Verify the
+   authenticated download and retain previous archives.
+3. Deploy the exact Git SHA with the per-deployment build command
+   `node scripts/deploy-verified-build.mjs <archive-id> <commit> <sha256> <verified-at-UTC> dev`.
+   The archive ID is the unique segment in the protected Vercel hostname. Use
+   the successful verification time in ISO UTC and use `rc` or `released` only
+   after the corresponding approval. The build checks the checkout and archive
+   protection before building the demo with the supplied metadata. GitHub
+   Actions credentials and Vercel project-level metadata are unnecessary.
+4. Verify the production alias, dashboard fields, ZIP isolation and demo. Abort
+   on any failed gate and recover the previous verified deployment if a
+   post-deployment smoke check fails.
+
+The dashboard formats the recorded verification instant in the browser's time
+zone with seconds. An archive's public-facing link uses normal Vercel sign-in.

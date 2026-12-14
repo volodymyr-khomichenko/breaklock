@@ -68,11 +68,5 @@ jobs:
           name: breaklock-chrome-toolbar
           path: ${{ runner.temp }}/breaklock-toolbar/*.png
           if-no-files-found: error
-      - name: Deploy verified archive and demo
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
-          BREAKLOCK_APPROVED_BUILD: ${{ vars.BREAKLOCK_APPROVED_BUILD }}
-        run: |
-          sha256sum -c "$RUNNER_TEMP/breaklock/SHA256SUMS"
-          node scripts/deploy-verified-build.mjs
+      - name: Verify the tested ZIP is unchanged
+        run: sha256sum -c "$RUNNER_TEMP/breaklock/SHA256SUMS"

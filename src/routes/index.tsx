@@ -27,7 +27,7 @@ import sessionCss from "../session.css?inline";
 import { formatVerifiedTime, parseVerifiedBuild } from "@/lib/verified-build";
 
 const CANONICAL_URL = "https://breaklock-two.vercel.app/";
-const verifiedBuild = parseVerifiedBuild(import.meta.env.VITE_BREAKLOCK_VERIFIED_BUILD);
+const verifiedBuild = parseVerifiedBuild(import.meta.env.VITE_BREAKLOCK_DELIVERY);
 const previousArchive = "https://breaklock-5tq57lz6h-volodymyrkhomichenko.vercel.app/__breaklock_technical/breaklock-1.3.24-cws.zip";
 
 type TimerSearch = { app?: "1"; demo?: "1" | "onboarding" };
@@ -83,6 +83,7 @@ function DownloadDashboard() {
               {localTime ?? `${formatVerifiedTime(verifiedBuild.verifiedAt, "UTC")} UTC`}
             </time>
           </p>
+          <p className="break-all text-xs">SHA-256 <code>{verifiedBuild.sha256}</code></p>
         </div>
       )}
       <div className="mt-8 grid w-full gap-3">
