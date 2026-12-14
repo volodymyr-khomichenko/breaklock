@@ -126,13 +126,16 @@ test("real MV3 first install, Skip, pin states, Start, and service worker restar
   let popup = await fixture.openPopup();
   await popup.getByRole("heading", { name: "One-time setup" }).waitFor();
   assert.equal((await popup.evaluate(() => chrome.runtime.sendMessage({ type: "enable" }))).rejected, true);
+  await popup.evaluate(() => chrome.storage.local.set({ feedbackHidden: true }));
   await popup.close();
   await fixture.close();
 
   await pinToolbar(fixture.profile, id);
   worker = await fixture.launch();
   popup = await fixture.openPopup();
-  assert.equal((await stateFrom(popup)).phase, "off");
+  const restarted = await stateFrom(popup);
+  assert.equal(restarted.phase, "off");
+  assert.equal(restarted.feedbackHidden, true);
   assert.deepEqual(fixture.welcomePages(), []);
 
   const welcome = await fixture.context.newPage();
@@ -185,7 +188,7 @@ test("real Chrome update preserves the active timer and existing data without op
   // Seed existing data while the old worker's statistics cache is dormant.
   await stopWorker(fixture.context, seed, worker);
   const retained = {
-    allowHosts: ["allowed.example"], reminderMode: "sound",
+    allowHosts: ["allowed.example"], reminderMode: "sound", feedbackHidden: true,
     presets: [{ id: "custom", name: "Writing", workMinutes: 32, breakMinutes: 8 }],
   };
   const endsAt = Date.now() + 24 * 60_000;
@@ -216,6 +219,7 @@ test("real Chrome update preserves the active timer and existing data without op
   console.log("Chrome reloaded the unpacked extension after the version change.");
   const upgraded = await stateFrom(popup);
   assert.equal(upgraded.endsAt, endsAt);
+  assert.equal(upgraded.feedbackHidden, true);
   assert.equal(upgraded.workMinutes, 24);
   assert.equal(upgraded.breakMinutes, 6);
   assert.equal(upgraded.setupRequiredVersion, "1.4.1");

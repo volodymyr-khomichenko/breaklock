@@ -54,10 +54,12 @@ jobs:
           npm run build
           node --test scripts/verified-build.test.mjs
           BREAKLOCK_REAL_DEMO_REVIEW=1 node --test --test-isolation=none scripts/demo-sync.test.mjs scripts/extend-focus.test.mjs scripts/onboarding-demo.test.mjs scripts/web-release.test.mjs
-      - name: Check the live Store review URL
+      - name: Check the live feedback destinations
         if: ${{ !cancelled() }}
         run: |
           curl --location --silent --show-error --max-time 15 --output /dev/null --write-out 'Store reviews HTTP %{http_code}\n' 'https://chromewebstore.google.com/detail/mjjidmlampekflkmmdamechmpkidpngf/reviews'
+          contact="$(curl --fail --location --silent --show-error --max-time 20 --output /dev/null --write-out '%{url_effective}' 'https://khomichenko.com/contact-me/')"
+          test "$contact" = 'https://khomichenko.com/contact-me/'
       - name: Verify real Chrome installation and onboarding
         if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         run: |

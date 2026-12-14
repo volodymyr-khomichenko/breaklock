@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { REVIEW_URL, reviewMessage } from "./reviews.js";
+import { AUTHOR_CONTACT_URL, REVIEW_URL, reviewMessage } from "./reviews.js";
 import { isProtectedBrowserPage } from "./guard.js";
 
 const tabs = [
@@ -80,6 +80,29 @@ test("only the extension's top-frame review action can open the protected Store 
   await request({ type: "open-review", url: "https://example.com" }, false, sender);
   assert.deepEqual(opened, [REVIEW_URL]);
   assert.equal(isProtectedBrowserPage(REVIEW_URL), true);
+});
+
+test("author feedback opens only its fixed destination and visibility saves independently of the timer", async (t) => {
+  const endsAt = Date.now() + 120_000;
+  const { chrome, request, start, state } = workerFixture(t, { enabled: true, phase: "break", endsAt });
+  const tabs = [];
+  chrome.tabs.create = async ({ url }) => tabs.push(url);
+  await start();
+  const origin = { frameId: 0, url: "https://breaklock-two.vercel.app/" };
+  const sender = { ...origin, id: chrome.runtime.id };
+  assert.equal((await request({ type: "get" })).feedbackHidden, false);
+  assert.ok((await request({ type: "open-author-contact" }, true, origin)).error);
+  assert.ok((await request({ type: "open-author-contact" }, false, { ...sender, frameId: 1 })).error);
+  await request({ type: "open-author-contact", url: "https://other.example/" }, false, sender);
+  assert.deepEqual(tabs, [AUTHOR_CONTACT_URL]);
+  const hide = { type: "set-feedback-visibility", hidden: true };
+  assert.ok((await request(hide, true, { url: "https://other.example/" })).error);
+  assert.ok((await request(hide, true, { ...origin, frameId: 1 })).error);
+  assert.ok((await request({ ...hide, hidden: "true" }, true, origin)).error);
+  assert.deepEqual(await request(hide, true, origin), { feedbackHidden: true });
+  assert.equal((await request({ type: "get" })).feedbackHidden, true);
+  assert.equal(state.endsAt, endsAt);
+  assert.equal(state.phase, "break");
 });
 
 test("the worker fills in review copy for a break started before the message list was available", async (t) => {

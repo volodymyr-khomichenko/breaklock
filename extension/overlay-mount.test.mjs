@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { dismissFirstRun } from "../scripts/extension-browser-fixture.mjs";
 import { serveEditor } from "../tests/editor-fixture/server.mjs";
-import { REVIEW_URL, reviewMessage } from "./reviews.js";
+import { AUTHOR_CONTACT_URL, REVIEW_URL, reviewMessage } from "./reviews.js";
 
 const extension = process.env.BREAKLOCK_EXTENSION_DIR || fileURLToPath(new URL(".", import.meta.url));
 const cover = "#breaklock-lock-host";
@@ -294,6 +294,77 @@ test("trusted keyboard and pointer activation open the official Store reviews du
     await cdp.detach();
   }
   assert.equal(await page.locator("input").inputValue(), "draft");
+});
+
+test("feedback stays hidden across tabs, reloads and breaks without weakening the cover", {
+  ...testOptions, skip: domFixture && "Requires a real MV3 worker and local extension storage",
+}, async (t) => {
+  const url = await serve(t, () => "<!doctype html><input id='draft' value='draft'><button>Website button</button>");
+  const { page, load, start, stop, open } = await fixture(t, url);
+  const context = page.context();
+  await context.route("https://khomichenko.com/**", (route) => route.fulfill({
+    contentType: "text/html",
+    body: "<!doctype html><label>Contact message <input id='message'></label>",
+  }));
+  await page.setViewportSize({ width: 360, height: 640 });
+  await load();
+  await start();
+  const second = await open();
+  const cdp = await context.newCDPSession(page);
+  t.after(() => cdp.detach().catch(() => undefined));
+  const accessible = async (name) => {
+    const { nodes } = await cdp.send("Accessibility.getFullAXTree");
+    return nodes.some((node) => node.name?.value === name && !node.ignored);
+  };
+  await second.locator(cover).waitFor();
+  await page.bringToFront();
+  assert.ok(await accessible("Rate Breaklock"));
+  assert.ok(await accessible("Contact the author"));
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  const opening = context.waitForEvent("page");
+  await page.keyboard.press("Enter");
+  const contact = await opening;
+  await contact.waitForURL(AUTHOR_CONTACT_URL);
+  await contact.getByRole("textbox", { name: "Contact message" }).fill("A suggestion");
+  assert.equal(await contact.locator(cover).count(), 0);
+  await contact.evaluate(() => history.pushState(null, "", "/elsewhere/"));
+  await contact.locator(cover).waitFor();
+  await contact.close();
+  await page.bringToFront();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Space");
+  assert.ok(await accessible("Show feedback area"));
+  assert.equal(await accessible("Rate Breaklock"), false);
+  assert.equal(await accessible("Contact the author"), false);
+  assert.equal(await page.locator("#draft").inputValue(), "draft");
+
+  const secondAX = await context.newCDPSession(second);
+  t.after(() => secondAX.detach().catch(() => undefined));
+  async function secondHas(name) {
+    const { nodes } = await secondAX.send("Accessibility.getFullAXTree");
+    return nodes.some((node) => node.name?.value === name && !node.ignored);
+  }
+  const deadline = Date.now() + 5000;
+  while (!(await secondHas("Show feedback area")) && Date.now() < deadline) await delay(50);
+  assert.ok(await secondHas("Show feedback area"));
+  await page.reload();
+  await page.locator(cover).waitFor();
+  assert.ok(await accessible("Show feedback area"));
+  await stop();
+  await start();
+  await page.locator(cover).waitFor();
+  assert.ok(await accessible("Show feedback area"));
+  await page.bringToFront();
+  await page.keyboard.press("Tab");
+  const { nodes } = await cdp.send("Accessibility.getFullAXTree");
+  const toggle = nodes.find((node) => node.name?.value === "Show feedback area" && !node.ignored);
+  assert.ok(toggle?.backendDOMNodeId);
+  const { model: { border } } = await cdp.send("DOM.getBoxModel", { backendNodeId: toggle.backendDOMNodeId });
+  await page.mouse.click((border[0] + border[4]) / 2, (border[1] + border[5]) / 2);
+  assert.ok(await accessible("Hide feedback area"));
+  assert.ok(await accessible("Contact the author"));
+  assert.equal(await page.locator(cover).count(), 1);
 });
 
 test("the cover stays up under Trusted Types and a replaced stylesheet list", testOptions, async (t) => {

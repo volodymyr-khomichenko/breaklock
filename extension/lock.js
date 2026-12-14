@@ -1,6 +1,6 @@
 /* global chrome */
 import { formatBreak, progressPercent, snapshotSet, unlockLabel } from "./break-sets.js";
-import { REVIEW_URL } from "./reviews.js";
+import { AUTHOR_CONTACT_URL, REVIEW_URL } from "./reviews.js";
 
 const statusEl = document.querySelector("#status");
 const eyebrowEl = document.querySelector("#eyebrow");
@@ -16,6 +16,19 @@ const cardsEl = document.querySelector("#cards");
 const feedbackEl = document.querySelector("#feedback");
 const reviewCopyEl = document.querySelector("#review-copy");
 document.querySelector("#review-link").href = REVIEW_URL;
+document.querySelector("#author-link").href = AUTHOR_CONTACT_URL;
+const toggle = document.querySelector("#feedback-toggle");
+const feedbackContent = document.querySelector("#breaklock-feedback-content");
+function showFeedback(hidden) {
+  feedbackContent.hidden = hidden;
+  toggle.textContent = hidden ? "Show feedback area" : "Hide feedback area";
+  toggle.setAttribute("aria-expanded", String(!hidden));
+}
+toggle.addEventListener("click", async () => {
+  const hidden = !feedbackContent.hidden;
+  showFeedback(hidden);
+  await chrome.storage.local.set({ feedbackHidden: hidden }).catch(() => tick());
+});
 
 let shownId = null;
 
@@ -50,6 +63,8 @@ async function tick() {
   const now = Date.now();
   feedbackEl.hidden = state.phase !== "break";
   reviewCopyEl.textContent = state.reviewMessage ?? "";
+  reviewCopyEl.hidden = !state.reviewMessage;
+  showFeedback(state.feedbackHidden === true);
   if (state.phase === "break") {
     statusEl.textContent = "BREAK IN PROGRESS";
     eyebrowEl.textContent = "TIME TO RECHARGE";

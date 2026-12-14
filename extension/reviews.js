@@ -1,4 +1,5 @@
 export const REVIEW_URL = "https://chromewebstore.google.com/detail/mjjidmlampekflkmmdamechmpkidpngf/reviews";
+export const AUTHOR_CONTACT_URL = "https://khomichenko.com/contact-me/";
 
 // Keep approved messages in alternating humorous and neutral order.
 const REVIEW_MESSAGES = [

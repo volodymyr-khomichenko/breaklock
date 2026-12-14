@@ -4,7 +4,7 @@ import { applyRotation, breakSetFor, breakSetNeedsPersist, snapshotSet } from ".
 import { planLiveInjection, resumePlan, sessionPlan } from "./guard.js";
 import { APP_ORIGINS, APP_URL, isAppUrl } from "./link.js";
 import { externalSenderAllowed, parseCommand } from "./messages.js";
-import { REVIEW_URL, reviewMessage, rotateReview } from "./reviews.js";
+import { AUTHOR_CONTACT_URL, REVIEW_URL, reviewMessage, rotateReview } from "./reviews.js";
 import { CUSTOM_PRESET_ID, durationValues, presetSelection, presetValues, readPresets } from "./presets.js";
 import { isReminderVoice, reminderVoice } from "./reminder-clips.js";
 import { authorizeReminder, claimReminder, extendedReminderReceipt, isReminderAlarm, playReminder, reminderMode, scheduleReminders } from "./reminders.js";
@@ -58,7 +58,7 @@ function enqueue(task) {
 }
 
 async function read() {
-  const raw = await chrome.storage.local.get([...KEYS, "breakRotation", "breakSet", "reviewRotation", "reviewMessage", setupKey]);
+  const raw = await chrome.storage.local.get([...KEYS, "breakRotation", "breakSet", "reviewRotation", "reviewMessage", "feedbackHidden", setupKey]);
   const state = normalize(raw);
   const breakRotation = raw.breakRotation && typeof raw.breakRotation === "object" ? raw.breakRotation : null;
   return {
@@ -68,6 +68,7 @@ async function read() {
     storedBreakSet: raw.breakSet ?? null,
     reviewRotation: raw.reviewRotation ?? null,
     storedReviewMessage: raw.reviewMessage ?? null,
+    feedbackHidden: raw.feedbackHidden === true,
     setupRequiredVersion: raw[setupKey] === installedVersion ? null : installedVersion,
   };
 }
@@ -86,6 +87,7 @@ function publish(state) {
     breakSet: state.phase === "break" ? state.breakSet ?? null : null,
     reviewRotation: state.reviewRotation ?? null,
     reviewMessage: reviewMessage(state.reviewRotation),
+    feedbackHidden: state.feedbackHidden === true,
     setupRequiredVersion: state.setupRequiredVersion ?? null,
   };
 }
@@ -179,7 +181,7 @@ function notify(title, message) {
 
 async function commit(prev, next, { now = Date.now(), complete = false, reminderReceipt, welcomeStart = false, presetChoice } = {}) {
   const breakRotation = applyRotation(prev.breakRotation, next);
-  const { setupRequiredVersion, ...timer } = next;
+  const { setupRequiredVersion, feedbackHidden, ...timer } = next;
   const reviewRotation = rotateReview(prev.reviewRotation, next);
   const stored = { ...timer, breakRotation, breakSet: snapshotSet(breakRotation.setId), reviewRotation, reviewMessage: reviewMessage(reviewRotation) };
   if (reminderReceipt) stored.reminderReceipt = reminderReceipt;
@@ -217,7 +219,7 @@ async function commit(prev, next, { now = Date.now(), complete = false, reminder
       await chrome.notifications.clear("breaklock-phase");
     }
   });
-  return publish({ ...stored, setupRequiredVersion, storedBreakSet: stored.breakSet });
+  return publish({ ...stored, setupRequiredVersion, feedbackHidden, storedBreakSet: stored.breakSet });
 }
 
 async function sync() {
@@ -345,6 +347,11 @@ function onCommand(message, sender, sendResponse, external = false) {
     if (external && !trustedWebOrigin(sender)) {
       sendResponse({ error: "rejected" });
       return;
+    }
+    if (message?.type === "set-feedback-visibility") {
+      if (!external || sender.frameId > 0 || typeof message.hidden !== "boolean") return sendResponse({ error: "rejected" });
+      await chrome.storage.local.set({ feedbackHidden: message.hidden });
+      return sendResponse({ feedbackHidden: message.hidden });
     }
     if (message?.type === "welcome-start") {
       if (external || sender.id !== chrome.runtime.id || sender.frameId !== 0 ||
@@ -530,10 +537,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     enqueue(() => authorizeReminder(message.cue)).then(sendResponse, () => sendResponse(false));
     return true;
   }
-  if (message?.type === "open-review" && sender.id === chrome.runtime.id && sender.frameId === 0) {
+  if ((message?.type === "open-review" || message?.type === "open-author-contact") &&
+      sender.id === chrome.runtime.id && sender.frameId === 0) {
     enqueue(async () => {
       const state = await sync();
-      if (state.phase === "break") await chrome.tabs.create({ url: REVIEW_URL });
+      if (state.phase === "break") {
+        const url = message.type === "open-review" ? REVIEW_URL : AUTHOR_CONTACT_URL;
+        await chrome.tabs.create({ url });
+      }
     }).then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
     return true;
   }

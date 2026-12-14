@@ -150,6 +150,7 @@ function Timer({ companion, standalone = false }: { companion: boolean; standalo
   const [asking, setAsking] = useState(false);
   const [breakSet, setBreakSet] = useState<BreakSet | null>(null);
   const [review, setReview] = useState<string | null>(null);
+  const [feedbackHidden, setFeedbackHidden] = useState(false);
   const [workDraft, setWorkDraft] = useState<string | null>(null);
   const [breakDraft, setBreakDraft] = useState<string | null>(null);
   const [presetData, setPresetData] = useState<ReturnType<typeof readDemoPresets>>({ presets: [], choice: null });
@@ -173,6 +174,7 @@ function Timer({ companion, standalone = false }: { companion: boolean; standalo
     setSetupRequiredVersion(remote.setupRequiredVersion ?? null);
     if (next.phase !== "off") setStartFailed(false);
     setReview(next.phase === "break" ? remote.reviewMessage ?? null : null);
+    setFeedbackHidden(remote.feedbackHidden === true);
     setBreakSet((current) => {
       if (next.phase !== "break") return null;
       const incoming = remote.breakSet;
@@ -409,7 +411,20 @@ function Timer({ companion, standalone = false }: { companion: boolean; standalo
         );
 
   if (locked && !allowed && state.endsAt != null && now > 0) {
-    return <BreakScreen set={breakSet} endsAt={state.endsAt} breakMinutes={state.breakMinutes} now={now} demo={demo} review={review} />;
+    return <BreakScreen
+      set={breakSet}
+      endsAt={state.endsAt}
+      breakMinutes={state.breakMinutes}
+      now={now}
+      demo={demo}
+      review={review}
+      feedbackHidden={linkedRef.current ? feedbackHidden : undefined}
+      onFeedbackChange={linkedRef.current ? (hidden) => {
+        void sendToExtension({ type: "set-feedback-visibility", hidden }).then((remote) => {
+          if (typeof remote?.feedbackHidden === "boolean") setFeedbackHidden(remote.feedbackHidden);
+        });
+      } : undefined}
+    />;
   }
   const setupPending = link === "on" && !running && setupRequiredVersion;
   const session = (

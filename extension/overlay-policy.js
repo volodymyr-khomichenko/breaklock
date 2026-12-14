@@ -4,6 +4,12 @@
  * Styles go through constructable stylesheets so a page style-src policy is not weakened.
  */
 (function (root) {
+  const AUTHOR_CONTACT_URL = "https://khomichenko.com/contact-me/";
+
+  function isAuthorContact(href) {
+    return typeof href === "string" && href.split("#", 1)[0] === AUTHOR_CONTACT_URL;
+  }
+
   function overlayAction(phase, endsAt, now, allowed) {
     if (phase !== "break") return "unlock";
     if (allowed) return "ignore";
@@ -160,6 +166,8 @@
   }
 
   root.__BREAKLOCK_POLICY__ = {
+    AUTHOR_CONTACT_URL,
+    isAuthorContact,
     overlayAction,
     documentAction,
     normalizeHost,

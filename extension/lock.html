@@ -30,7 +30,14 @@
       </main>
       <footer>
         DEEP WORK. REAL BREAKS.
-        <div id="feedback" class="feedback" hidden><span id="review-copy"></span><a id="review-link" target="_blank" rel="noopener noreferrer">Rate Breaklock</a></div>
+        <div id="feedback" class="feedback" hidden>
+          <button type="button" id="feedback-toggle" class="feedback-toggle" aria-controls="breaklock-feedback-content">Hide feedback area</button>
+          <div id="breaklock-feedback-content" class="feedback-content">
+            <p id="review-copy"></p>
+            <a id="review-link" class="review-link" target="_blank" rel="noopener noreferrer"><span class="feedback-star" aria-hidden="true">★</span>Rate Breaklock</a>
+            <p class="feedback-contact">Have suggestions or ideas? <a id="author-link" target="_blank" rel="noopener noreferrer">Contact the author</a>.</p>
+          </div>
+        </div>
       </footer>
     </div>
     <script type="module" src="lock.js"></script>

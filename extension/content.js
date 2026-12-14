@@ -27,7 +27,7 @@
           :host { all: initial; display: block !important; position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; max-width: none !important; max-height: none !important; z-index: 2147483647 !important; pointer-events: auto !important; margin: 0 !important; border: 0 !important; padding: 0 !important; background: transparent !important; }
           :root,.screen{--paper:#fff;--mist:#F4F6FA;--ink:#111827;--muted:#526071;--line:#DCE1EA;--accent:#2449D8;font-family:Roboto,Arial,sans-serif;color:var(--ink);background:var(--paper)}*{box-sizing:border-box}body{margin:0}.screen{min-height:100svh;display:flex;flex-direction:column;padding:clamp(20px,3vw,48px)}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:22px;gap:12px}.brand{font-size:22px;letter-spacing:-.6px}.brand span{color:var(--accent)}.status,footer{font-size:11px;letter-spacing:1.6px;color:var(--muted);font-weight:500}main{width:min(100%,1000px);margin:auto;text-align:center;padding:clamp(30px,5vh,70px) 0}.eyebrow{color:var(--accent);font-size:12px;letter-spacing:3px;font-weight:700}.countdown{font-size:clamp(84px,13vw,184px);line-height:1.12;font-weight:700;letter-spacing:-.065em;font-variant-numeric:tabular-nums;white-space:nowrap;margin:10px 0 12px}.track{width:min(100%,360px);height:5px;border-radius:3px;background:var(--line);margin:auto;overflow:hidden}.track>div{height:100%;background:var(--accent);width:14.67%}.unlock{font-size:16px;color:var(--muted);margin-top:18px}.unlock strong{color:var(--ink)}.message{margin:clamp(30px,5vh,64px) 0 34px}.message h1{font-size:clamp(24px,3vw,38px);letter-spacing:-.035em;line-height:1.2;margin:0 0 12px}.message p{font-size:clamp(15px,1.6vw,19px);color:var(--muted);line-height:1.5;margin:0}.ideas{border-top:1px solid var(--line);padding-top:24px}.ideas h2{font-size:12px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);font-weight:500;margin:0 0 20px}.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.activity{background:var(--mist);border-radius:12px;padding:20px;text-align:left;min-height:104px}.activity-head{display:flex;gap:10px;align-items:center;font-size:16px;font-weight:700}.activity svg{width:24px;height:24px;flex:none;stroke:var(--accent);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.activity p{color:var(--muted);font-size:14px;line-height:1.45;margin:12px 0 0}footer{text-align:center;margin-top:12px}.preview{display:flex;gap:12px;justify-content:center;align-items:center;padding:16px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);flex-wrap:wrap}.preview button{font:inherit;background:var(--accent);color:white;border:0;border-radius:4px;padding:8px 14px;cursor:pointer}@media(max-width:600px){.cards{grid-template-columns:1fr;gap:8px}.activity{padding:14px;min-height:auto}.activity p{margin:5px 0 0 34px}.status{font-size:9px;letter-spacing:.7px}.message{margin:28px 0}.screen{padding:20px}.countdown{font-size:clamp(76px,22vw,120px)}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
 .brand{display:flex;align-items:center;gap:10px}.brand .mark{width:28px;height:28px;display:block}.activity{pointer-events:none}
-.feedback{display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:center;margin-top:8px;font-size:12px;letter-spacing:normal;line-height:1.5}.feedback a{color:var(--accent);text-underline-offset:2px}.feedback span:empty{display:none}
+.feedback{max-width:650px;margin:10px auto 0;font-size:13px;letter-spacing:normal;line-height:1.5;color:var(--muted)}.feedback-toggle{display:block;margin:0 0 4px auto;border:0;padding:2px 0;background:none;color:var(--muted);font:inherit;font-size:12px;cursor:pointer;text-decoration:underline;text-underline-offset:2px}.feedback-content{font-size:14px}.feedback-content p{margin:3px 0 0}.feedback a{color:var(--accent);text-underline-offset:2px}.feedback .review-link{font-weight:500}.feedback-star{margin-right:4px}.feedback .feedback-contact{font-size:13px}
           .screen { height: 100vh; overflow: auto; overscroll-behavior: contain; }
           .screen[popover] { position: fixed; inset: 0; width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; border: 0; }
           .screen::backdrop { background: transparent; pointer-events: none; }
@@ -41,7 +41,11 @@
   let reviewCopy = null;
   let reviewCopyEl = null;
   let reviewLink = null;
-  let pressOnReview = false;
+  let authorLink = null;
+  let feedbackToggle = null;
+  let feedbackContent = null;
+  let feedbackHidden = false;
+  let pressedFeedback = null;
   let shownSetId = null;
   let host = null;
   let timeEl = null;
@@ -71,7 +75,10 @@
   }
 
   function actionNow(now = Date.now()) {
-    if (topFrame) return policy.documentAction(phase, endsAt, now, location.href, allowHosts);
+    if (topFrame) {
+      if (phase === "break" && policy.isAuthorContact(location.href)) return "ignore";
+      return policy.documentAction(phase, endsAt, now, location.href, allowHosts);
+    }
     const pendingUrl = frameContext?.pendingUrl || pendingTabUrl;
     if (pendingUrl && policy.documentAction(phase, endsAt, now, pendingUrl, allowHosts) === "ignore") return "ignore";
     // This browser-provided origin can settle ordinary host-only policy before
@@ -87,28 +94,64 @@
       (event.type === "wheel" || event.type === "touchmove");
     if (!coverScroll) event.preventDefault();
     event.stopImmediatePropagation();
-    if (event.isTrusted && reviewLink) {
-      const onLink = (event.type === "pointerdown" || event.type === "click") &&
-        (event.target === host || pressOnReview) &&
-        shadowRoot.elementFromPoint(event.clientX, event.clientY) === reviewLink;
-      if (event.type === "pointerdown") pressOnReview = event.button === 0 && onLink;
-      const clicked = event.type === "click" && event.button === 0 && pressOnReview && onLink;
-      const activated = event.type === "keydown" && !event.repeat &&
-        shadowRoot.activeElement === reviewLink && event.key === "Enter" &&
-        !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
-      if (event.type === "click") pressOnReview = false;
-      // Keep website focus in place. Moving it can trigger site-owned blur handlers.
-      const focus = document.activeElement;
-      if (event.type === "keydown" && event.key === "Tab" &&
-          (focus === document.body || focus === document.documentElement || focus === host)) reviewLink.focus();
-      if (clicked || activated) void chrome.runtime.sendMessage({ type: "open-review" }).catch(() => undefined);
-    }
+    if (event.isTrusted && feedbackToggle) handleFeedbackInput(event);
     if (event.type === "pointerdown" && event.isTrusted && event.target === host && pointerSink) {
       // Native light dismiss compares the popover ancestry of pointerdown and
       // pointerup before JS can cancel either event. Route the up event to a
       // different popover using an extension-owned pointer capture target.
       if (pointerSink.isConnected) pointerSink.setPointerCapture(event.pointerId);
     }
+  }
+
+  function updateFeedback() {
+    if (!feedbackToggle) return;
+    if (feedbackHidden && feedbackContent.contains(shadowRoot.activeElement)) feedbackToggle.focus();
+    feedbackContent.hidden = feedbackHidden;
+    feedbackToggle.textContent = feedbackHidden ? "Show feedback area" : "Hide feedback area";
+    feedbackToggle.setAttribute("aria-expanded", String(!feedbackHidden));
+  }
+
+  function handleFeedbackInput(event) {
+    // Keep Rate first for keyboard users, without taking focus from site-owned fields.
+    const controls = feedbackHidden ? [feedbackToggle] : [reviewLink, authorLink, feedbackToggle];
+    if (event.type === "keydown") {
+      const focused = shadowRoot.activeElement;
+      if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey) {
+        const focus = document.activeElement;
+        if (focus !== document.body && focus !== document.documentElement && focus !== host) return;
+        const position = controls.indexOf(focused);
+        const step = event.shiftKey ? -1 : 1;
+        const next = position < 0 && event.shiftKey ? controls.length - 1
+          : (position + step + controls.length) % controls.length;
+        controls[next].focus();
+      } else if (!event.repeat && controls.includes(focused) &&
+          (event.key === "Enter" || (focused === feedbackToggle && event.key === " ")) &&
+          !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        activateFeedback(focused);
+      }
+      return;
+    }
+    if (event.type !== "pointerdown" && event.type !== "click") return;
+    const hit = event.target === host || pressedFeedback
+      ? shadowRoot.elementFromPoint(event.clientX, event.clientY) : null;
+    const control = event.button === 0 ? controls.find((item) => item.contains(hit)) : null;
+    if (event.type === "pointerdown") pressedFeedback = control;
+    else {
+      if (control && control === pressedFeedback) activateFeedback(control);
+      pressedFeedback = null;
+    }
+  }
+
+  function activateFeedback(control) {
+    if (control === feedbackToggle) {
+      const hidden = !feedbackHidden;
+      feedbackHidden = hidden;
+      updateFeedback();
+      void chrome.storage.local.set({ feedbackHidden: hidden }).catch(() => sync());
+      return;
+    }
+    const type = control === reviewLink ? "open-review" : "open-author-contact";
+    void chrome.runtime.sendMessage({ type }).catch(() => undefined);
   }
 
   function progress() {
@@ -295,13 +338,30 @@
     main.append(timer, message, ideas);
     const footer = document.createElement("footer");
     footer.append(element("div", "", "DEEP WORK. REAL BREAKS."));
-    reviewCopyEl = element("span", "", reviewCopy);
-    reviewLink = element("a", "", "Rate Breaklock");
-    reviewLink.href = "https://chromewebstore.google.com/detail/mjjidmlampekflkmmdamechmpkidpngf/reviews";
-    reviewLink.target = "_blank";
-    reviewLink.rel = "noopener noreferrer";
     const feedback = element("div", "feedback");
-    feedback.append(reviewCopyEl, reviewLink);
+    feedbackToggle = element("button", "feedback-toggle");
+    feedbackToggle.type = "button";
+    feedbackToggle.setAttribute("aria-controls", "breaklock-feedback-content");
+    feedbackContent = element("div", "feedback-content");
+    feedbackContent.id = "breaklock-feedback-content";
+    reviewCopyEl = element("p", "", reviewCopy);
+    reviewCopyEl.hidden = !reviewCopy;
+    reviewLink = element("a", "review-link");
+    const star = element("span", "feedback-star", "★");
+    star.setAttribute("aria-hidden", "true");
+    reviewLink.append(star, document.createTextNode("Rate Breaklock"));
+    reviewLink.href = "https://chromewebstore.google.com/detail/mjjidmlampekflkmmdamechmpkidpngf/reviews";
+    authorLink = element("a", "", "Contact the author");
+    authorLink.href = policy.AUTHOR_CONTACT_URL;
+    for (const link of [reviewLink, authorLink]) {
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+    }
+    const contact = element("p", "feedback-contact", "Have suggestions or ideas? ");
+    contact.append(authorLink, document.createTextNode("."));
+    feedbackContent.append(reviewCopyEl, reviewLink, contact);
+    feedback.append(feedbackToggle, feedbackContent);
+    updateFeedback();
     footer.append(feedback);
     screen.append(header, main, footer);
     return screen;
@@ -356,7 +416,10 @@
     cardsEl = null;
     reviewCopyEl = null;
     reviewLink = null;
-    pressOnReview = false;
+    authorLink = null;
+    feedbackToggle = null;
+    feedbackContent = null;
+    pressedFeedback = null;
     shownSetId = null;
     if (shadowRoot && shadowSheet) policy.detachConstructableSheet(shadowRoot, shadowSheet);
     shadowRoot = null;
@@ -428,6 +491,12 @@
   function render() {
     const action = actionNow();
     if (action === "ignore") {
+      if (topFrame && phase === "break" && policy.isAuthorContact(location.href) &&
+          (typeof endsAt !== "number" || Date.now() < endsAt)) {
+        if (host) remove();
+        arm();
+        return;
+      }
       release();
       return;
     }
@@ -454,7 +523,12 @@
         : [];
     breakSet = data.breakSet && typeof data.breakSet === "object" ? data.breakSet : null;
     reviewCopy = typeof data.reviewMessage === "string" ? data.reviewMessage : "";
-    if (reviewCopyEl) reviewCopyEl.textContent = reviewCopy;
+    feedbackHidden = data.feedbackHidden === true;
+    if (reviewCopyEl) {
+      reviewCopyEl.textContent = reviewCopy;
+      reviewCopyEl.hidden = !reviewCopy;
+    }
+    updateFeedback();
     if (!topFrame && phase === "off") clearFrameContext();
     render();
   }
@@ -462,7 +536,7 @@
   function sync() {
     try {
       chrome.storage.local.get(
-        ["phase", "endsAt", "breakMinutes", "allowHosts", "allowHost", "breakSet", "reviewMessage"],
+        ["phase", "endsAt", "breakMinutes", "allowHosts", "allowHost", "breakSet", "reviewMessage", "feedbackHidden"],
         (data) => {
           if (chrome.runtime.lastError || !data) {
             if (phase === "break" && typeof endsAt === "number" && Date.now() >= endsAt) release();
@@ -494,7 +568,7 @@
   chrome.storage.onChanged.addListener((changes, area) => {
     if (
       area === "local" &&
-      (changes.phase || changes.endsAt || changes.breakMinutes || changes.allowHosts || changes.allowHost || changes.breakSet || changes.reviewMessage)
+      (changes.phase || changes.endsAt || changes.breakMinutes || changes.allowHosts || changes.allowHost || changes.breakSet || changes.reviewMessage || changes.feedbackHidden)
     ) {
       sync();
     }
