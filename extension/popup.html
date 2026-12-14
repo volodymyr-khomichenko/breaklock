@@ -12,7 +12,8 @@
     <main>
       <header class="brand">
         <img src="icons/icon32.png" alt="" width="28" height="28" />
-        <div>Breaklock<small>Pomodoro & Deep Work Timer</small></div>
+        Breaklock
+        <div><small>Pomodoro & Deep Work Timer</small></div>
         <nav class="timer-nav" aria-label="Timer pages">
           <a href="settings.html" target="_blank" rel="noopener" title="Settings" aria-label="Settings">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="white"/><circle cx="15" cy="17" r="2.5" fill="white"/></svg>
@@ -47,14 +48,35 @@
           </div>
         </div>
       </section>
-      <section id="presets" class="panel preset-picker" hidden>
-        <header>
-          <label class="label" for="preset-choice">Focus presets</label>
-          <a href="settings.html#focus-presets" target="_blank" rel="noopener">Manage presets</a>
-        </header>
-        <select id="preset-choice" aria-describedby="preset-duration-label"></select>
-        <p id="preset-duration-label">Focus / Break duration</p>
-        <p id="preset-status" role="status" hidden></p>
+      <section id="minutes" class="panel settings">
+        <span class="label">Session settings</span>
+        <div class="row">
+          <span id="work-label">Work</span>
+          <div class="step">
+            <button id="work-dec" type="button" aria-label="Decrease work time">−</button>
+            <input id="work" type="number" inputmode="numeric" min="1" max="180" value="30" aria-labelledby="work-label" />
+            <span>min</span>
+            <button id="work-inc" type="button" aria-label="Increase work time">+</button>
+          </div>
+        </div>
+        <div class="row">
+          <span id="break-label">Rest</span>
+          <div class="step">
+            <button id="break-dec" type="button" aria-label="Decrease rest time">−</button>
+            <input id="break" type="number" inputmode="numeric" min="1" max="120" value="15" aria-labelledby="break-label" />
+            <span>min</span>
+            <button id="break-inc" type="button" aria-label="Increase rest time">+</button>
+          </div>
+        </div>
+        <div id="presets" class="preset-picker" hidden>
+          <header>
+            <label class="label" for="preset-choice">Focus presets</label>
+            <a href="settings.html#focus-presets" target="_blank" rel="noopener">Manage presets</a>
+          </header>
+          <select id="preset-choice" aria-describedby="preset-duration-label"></select>
+          <p id="preset-duration-label">Focus / Break duration</p>
+          <p id="preset-status" role="status" hidden></p>
+        </div>
       </section>
       <section id="next" class="panel next" hidden>
         <p class="label">Next recovery block</p>

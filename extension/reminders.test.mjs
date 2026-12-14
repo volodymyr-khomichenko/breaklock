@@ -265,7 +265,7 @@ test("native Chrome extends once, moves reminders and the break, and persists th
     const three = await chrome.alarms.get("focus-reminder-3");
     const one = await chrome.alarms.get("focus-reminder-1");
     const badge = await chrome.action.getBadgeText({});
-    const expectedBadge = String(Math.ceil((phaseAlarm.scheduledTime - Date.now()) / 60_000));
+    const expectedBadge = `${Math.ceil((phaseAlarm.scheduledTime - Date.now()) / 60_000)}m`;
     return { phase: phaseAlarm.scheduledTime, three: three.scheduledTime, one: one.scheduledTime, badgeMatches: badge === expectedBadge };
   }), { phase: extended, three: extended - 180_000, one: extended - 60_000, badgeMatches: true });
   await delay(original.due - Date.now() + 250);
@@ -405,6 +405,13 @@ test("native Chrome preset dropdown applies saved and custom durations without i
   assert.equal(await popup.locator("body").evaluate((body) => body.getBoundingClientRect().width), 320);
   await chooser.selectOption("balanced");
   await popup.getByText("45:00", { exact: true }).waitFor();
+  assert.equal(await popup.locator("#work").inputValue(), "45");
+  assert.equal(await popup.locator("#break").inputValue(), "15");
+  await popup.getByRole("button", { name: "Increase work time" }).click();
+  await popup.getByText("46:00", { exact: true }).waitFor();
+  assert.equal(await chooser.inputValue(), "@custom");
+  await popup.getByRole("button", { name: "Decrease rest time" }).click();
+  await popup.waitForFunction(() => document.querySelector("#break").value === "14");
   assert.equal((await popup.evaluate(() => chrome.runtime.sendMessage({ type: "get" }))).breakMinutes, 15);
 
   const settingsOpened = context.waitForEvent("page");

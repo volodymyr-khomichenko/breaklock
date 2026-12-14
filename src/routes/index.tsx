@@ -126,6 +126,8 @@ function Timer({ companion, standalone = false }: { companion: boolean; standalo
   const [asking, setAsking] = useState(false);
   const [breakSet, setBreakSet] = useState<BreakSet | null>(null);
   const [review, setReview] = useState<string | null>(null);
+  const [workDraft, setWorkDraft] = useState<string | null>(null);
+  const [breakDraft, setBreakDraft] = useState<string | null>(null);
   const [presetData, setPresetData] = useState<ReturnType<typeof readDemoPresets>>({ presets: [], choice: null });
   const [remoteChoice, setRemoteChoice] = useState<PresetChoice | null>(null);
   const [audioBlocked, setAudioBlocked] = useState(false);
@@ -271,6 +273,36 @@ function Timer({ companion, standalone = false }: { companion: boolean; standalo
     }
   }
 
+  function changeDuration(kind: "work" | "break", raw: string, delta = 0) {
+    if (kind === "work") setWorkDraft(null);
+    else setBreakDraft(null);
+    if (state.phase !== "off" || (!delta && !raw.trim())) return;
+    const key = kind === "work" ? "workMinutes" : "breakMinutes";
+    function durationsFor(current: PhaseState) {
+      const { workMinutes, breakMinutes } = current;
+      return { workMinutes, breakMinutes, [key]: setMinutes(current, kind, delta ? current[key] + delta : raw)[key] };
+    }
+    if (demoTimer.current) {
+      demoTimer.current.change((current) => {
+        if (current.phase !== "off") return current;
+        const durations = durationsFor(current);
+        if (durations[key] === current[key]) return current;
+        const choice = { id: CUSTOM_PRESET_ID, custom: durations };
+        writeDemoStorage(demoPresetChoiceKey, choice);
+        setPresetData({ ...readDemoPresets(), choice });
+        return { ...current, ...durations };
+      });
+    } else if (link === "on") {
+      const durations = durationsFor(state);
+      if (durations[key] === state[key]) return;
+      void sendToExtension({ type: "settings", [key]: durations[key] }).then((remote) => {
+        if (!remote || remote.phase !== "off") return;
+        setRemoteChoice({ id: CUSTOM_PRESET_ID, custom: remote });
+        showRemote(remote);
+      });
+    }
+  }
+
   function toggle() {
     if (state.phase === "work") {
       setAsking(true);
@@ -362,7 +394,8 @@ function Timer({ companion, standalone = false }: { companion: boolean; standalo
       <div className={companion ? "session-root app" : "session-root"}>
         <header className="brand">
           <img src="/brand/logo-mark.svg" alt="" />
-          <div>Breaklock<small>Pomodoro & Deep Work Timer</small></div>
+          Breaklock
+          <div><small>Pomodoro & Deep Work Timer</small></div>
           {link === "on" || demo ? <nav className="timer-nav" aria-label="Timer pages">
             <a href={demo ? "/settings" : "/settings?app=1"} target="_blank" rel="noopener" title="Settings" aria-label="Settings">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="white"/><circle cx="15" cy="17" r="2.5" fill="white"/></svg>
@@ -433,17 +466,26 @@ function Timer({ companion, standalone = false }: { companion: boolean; standalo
             <p className="hint" role="status">The extension did not confirm the start. Try again when it is connected.</p>
           ) : null}
         </section>
-        {!running && !setupPending && canStart ? (
-          <section className="panel preset-picker">
-            <header>
-              <label className="label" htmlFor="preset-choice">Focus presets</label>
-              {demo && <a href="/settings#focus-presets" target="_blank" rel="noopener">Manage presets</a>}
-            </header>
-            <select id="preset-choice" aria-describedby="preset-duration-label" value={choices.id}
-              onChange={(event) => applyPreset(event.target.value)}>
-              {choices.options.map((option) => <option key={option.id} value={option.id}>{presetLabel(option)}</option>)}
-            </select>
-            <p id="preset-duration-label">Focus / Break duration</p>
+        {!running ? (
+          <section className="panel settings">
+            <span className="label">Session settings</span>
+            <MinuteRow label="Work" value={workDraft ?? String(state.workMinutes)} min={1} max={180}
+              decLabel="Decrease work time" incLabel="Increase work time" disabled={!canStart}
+              onDraft={setWorkDraft} onCommit={(raw) => changeDuration("work", raw)} onStep={(delta) => changeDuration("work", "", delta)} />
+            <MinuteRow label="Rest" value={breakDraft ?? String(state.breakMinutes)} min={1} max={120}
+              decLabel="Decrease rest time" incLabel="Increase rest time" disabled={!canStart}
+              onDraft={setBreakDraft} onCommit={(raw) => changeDuration("break", raw)} onStep={(delta) => changeDuration("break", "", delta)} />
+            {!setupPending && canStart ? <div className="preset-picker">
+              <header>
+                <label className="label" htmlFor="preset-choice">Focus presets</label>
+                {demo && <a href="/settings#focus-presets" target="_blank" rel="noopener">Manage presets</a>}
+              </header>
+              <select id="preset-choice" aria-describedby="preset-duration-label" value={choices.id}
+                onChange={(event) => applyPreset(event.target.value)}>
+                {choices.options.map((option) => <option key={option.id} value={option.id}>{presetLabel(option)}</option>)}
+              </select>
+              <p id="preset-duration-label">Focus / Break duration</p>
+            </div> : null}
           </section>
         ) : null}
         {audioBlocked && demo && <p className="note" role="status">Your browser blocked reminder audio. Check this tab’s sound settings.</p>}
@@ -464,4 +506,54 @@ function Timer({ companion, standalone = false }: { companion: boolean; standalo
   );
 
   return <div className="app-page">{session}</div>;
+}
+
+function MinuteRow({
+  label,
+  value,
+  min,
+  max,
+  decLabel,
+  incLabel,
+  onDraft,
+  onCommit,
+  onStep,
+  disabled,
+}: {
+  label: string;
+  value: string;
+  min: number;
+  max: number;
+  decLabel: string;
+  incLabel: string;
+  onDraft: (value: string) => void;
+  onCommit: (value: string) => void;
+  onStep: (delta: number) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="row">
+      <span>{label}</span>
+      <div className="step">
+        <button type="button" aria-label={decLabel} onClick={() => onStep(-1)} disabled={disabled}>
+          −
+        </button>
+        <input
+          aria-label={`${label} minutes`}
+          inputMode="numeric"
+          min={min}
+          max={max}
+          value={value}
+          disabled={disabled}
+          onChange={(event) => onDraft(event.target.value)}
+          onBlur={(event) => onCommit(event.target.value)}
+          onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+        />
+        <span>min</span>
+        <button type="button" aria-label={incLabel} onClick={() => onStep(1)} disabled={disabled}>
+          +
+        </button>
+      </div>
+    </div>
+  );
 }

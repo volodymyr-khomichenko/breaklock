@@ -117,7 +117,7 @@ function nextBadgeAt(state, now = Date.now()) {
 
 async function paintBadge(state) {
   const mins = minutesLeft(state);
-  await chrome.action.setBadgeText({ text: mins == null ? "" : String(mins) });
+  await chrome.action.setBadgeText({ text: mins == null ? "" : `${mins}m` });
   await chrome.action.setBadgeBackgroundColor({
     color: state.phase === "break" ? "#111827" : "#2449D8",
   });
@@ -393,7 +393,7 @@ function onCommand(message, sender, sendResponse, external = false) {
       const { reminderMode: mode } = await chrome.storage.local.get(["reminderMode"]);
       return sendResponse({ mode: reminderMode(mode) });
     }
-    if (settingsPage && message?.type === "manual-duration") {
+    if ((popup || settingsPage) && message?.type === "manual-duration") {
       const current = await sync();
       const durations = durationValues(message);
       if (!durations) return sendResponse({ error: "Enter valid focus and break durations." });

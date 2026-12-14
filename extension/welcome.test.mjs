@@ -1,6 +1,7 @@
 /* global chrome */
 import assert from "node:assert/strict";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,7 +23,7 @@ async function bounded(promise, operation) {
   }
 }
 
-async function profileFixture(t) {
+async function profileFixture(t, windowSize = false) {
   const temp = await mkdtemp(join(tmpdir(), "breaklock-welcome-"));
   const ext = join(temp, "extension");
   const profile = join(temp, "profile");
@@ -41,7 +42,9 @@ async function profileFixture(t) {
     context = await chromium.launchPersistentContext(profile, {
       channel: "chromium", executablePath: process.env.BREAKLOCK_CHROMIUM_PATH || undefined,
       headless: !process.env.DISPLAY, timeout: 12_000,
-      ignoreDefaultArgs: ["--disable-extensions"], args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+      ignoreDefaultArgs: ["--disable-extensions"], args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`,
+        ...(windowSize ? ["--window-size=1280,800", "--window-position=0,0"] : [])],
+      ...(windowSize ? { viewport: null } : {}),
     });
     context.setDefaultTimeout(6_000);
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker", { timeout: 8_000 });
@@ -90,6 +93,14 @@ async function stopWorker(context, page, worker) {
   }
 }
 
+async function pinToolbar(profile, id) {
+  // Set Chrome's toolbar preference in the closed, disposable test profile.
+  const file = join(profile, "Default", "Preferences");
+  const preferences = JSON.parse(await readFile(file, "utf8"));
+  (preferences.extensions ??= {}).pinned_extensions = [id];
+  await writeFile(file, JSON.stringify(preferences));
+}
+
 test("real MV3 first install, Skip, pin states, Start, and service worker restart", nativeOptions, async (t) => {
   const fixture = await profileFixture(t);
   console.log("Launching Chrome with a fresh profile.");
@@ -110,12 +121,7 @@ test("real MV3 first install, Skip, pin states, Start, and service worker restar
   await popup.close();
   await fixture.close();
 
-  // Set Chrome's own toolbar preference in the closed, disposable test profile.
-  // The product still reads the actual state through action.getUserSettings.
-  const prefsFile = join(fixture.profile, "Default", "Preferences");
-  const preferences = JSON.parse(await readFile(prefsFile, "utf8"));
-  (preferences.extensions ??= {}).pinned_extensions = [id];
-  await writeFile(prefsFile, JSON.stringify(preferences));
+  await pinToolbar(fixture.profile, id);
   worker = await fixture.launch();
   popup = await fixture.openPopup();
   assert.equal((await stateFrom(popup)).phase, "off");
@@ -229,4 +235,54 @@ test("real Chrome update preserves the active timer and existing data without op
   }), id), "checking the untrusted context");
   assert.equal(unauthorized, true);
   await site.close();
+});
+
+test("native Chrome toolbar displays full minute badge labels at default scale", nativeOptions, async (t) => {
+  const capture = process.env.BREAKLOCK_TOOLBAR_CAPTURE;
+  const fixture = await profileFixture(t, Boolean(capture));
+  let worker = await fixture.launch();
+  const id = new URL(worker.url()).hostname;
+  await (await fixture.firstWelcome()).close();
+  await fixture.close();
+  await pinToolbar(fixture.profile, id);
+  worker = await fixture.launch();
+  const popup = await fixture.openPopup();
+  await popup.bringToFront();
+  assert.equal(await popup.evaluate(async () => (await chrome.action.getUserSettings()).isOnToolbar), true);
+  assert.equal(await worker.evaluate(() => chrome.action.getBadgeText({})), "");
+  if (capture) await mkdir(capture, { recursive: true });
+
+  const state = (message) => popup.evaluate((command) => chrome.runtime.sendMessage(command), message);
+  const snapshot = async (label, phase) => {
+    assert.equal((await state({ type: "get" })).phase, phase);
+    assert.equal(await worker.evaluate(() => chrome.action.getBadgeText({})), label);
+    assert.deepEqual(await worker.evaluate(() => chrome.action.getBadgeBackgroundColor({})),
+      phase === "break" ? [17, 24, 39, 255] : [36, 73, 216, 255]);
+    if (capture) {
+      await delay(300);
+      const image = join(capture, `${phase}-${label}.png`);
+      execFileSync("ffmpeg", ["-nostdin", "-loglevel", "error", "-y", "-f", "x11grab",
+        "-video_size", "1280x140", "-i", process.env.DISPLAY, "-frames:v", "1", "-threads", "1",
+        image]);
+      const toolbar = execFileSync("ffmpeg", ["-nostdin", "-loglevel", "error", "-i", image,
+        "-vf", "crop=400:92:880:0", "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-c:v", "png", "pipe:1"]);
+      console.log(`Toolbar image ${phase}-${label} ${toolbar.toString("base64")}`);
+    }
+  };
+  await state({ type: "acknowledge-setup", version: await popup.evaluate(() => chrome.runtime.getManifest().version) });
+  await state({ type: "settings", workMinutes: 30 });
+  await state({ type: "enable" });
+  await snapshot("30m", "work");
+  await state({ type: "disable", takeBreak: false });
+  assert.equal(await worker.evaluate(() => chrome.action.getBadgeText({})), "");
+  await state({ type: "settings", workMinutes: 180, breakMinutes: 120 });
+  const work = await state({ type: "enable" });
+  await state({ type: "extend-focus", endsAt: work.endsAt });
+  await snapshot("185m", "work");
+  await state({ type: "disable", takeBreak: true });
+  await snapshot("120m", "break");
+
+  // Exercise the existing minute rounding with 20 seconds remaining in this disposable profile.
+  await worker.evaluate(() => chrome.storage.local.set({ endsAt: Date.now() + 20_000 }));
+  await snapshot("1m", "break");
 });

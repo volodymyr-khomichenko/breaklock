@@ -89,6 +89,15 @@ test("demo presets select, create, edit, delete and persist alongside manual set
   await chooser.selectOption({ label: "Deep Work — 60 / 30 min" });
   await page.waitForFunction(() => JSON.parse(localStorage.getItem("breaklock"))?.workMinutes === 60);
   await page.getByText("60:00", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("textbox", { name: "Work minutes" }).inputValue(), "60");
+  assert.equal(await page.getByRole("textbox", { name: "Rest minutes" }).inputValue(), "30");
+  await page.getByRole("button", { name: "Increase work time" }).click();
+  await page.getByText("61:00", { exact: true }).waitFor();
+  assert.equal(await chooser.inputValue(), "@custom");
+  await page.getByRole("button", { name: "Decrease rest time" }).click();
+  await page.getByText("61 minutes of focus. 29 minutes of recovery.").waitFor();
+  await chooser.selectOption("deep");
+  await page.getByText("60:00", { exact: true }).waitFor();
   await shot(page, "05-main");
   await chooser.click();
   await shot(page, "05-preset-dropdown");

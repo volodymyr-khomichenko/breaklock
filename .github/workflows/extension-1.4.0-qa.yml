@@ -50,4 +50,11 @@ jobs:
           curl --location --silent --show-error --max-time 15 --output /dev/null --write-out 'Store reviews HTTP %{http_code}\n' 'https://chromewebstore.google.com/detail/mjjidmlampekflkmmdamechmpkidpngf/reviews'
       - name: Verify real Chrome installation and onboarding
         if: ${{ !cancelled() && steps.package.outcome == 'success' }}
-        run: BREAKLOCK_NATIVE_WELCOME=1 timeout --kill-after=10s 100s xvfb-run -a node --test --test-isolation=none extension/welcome.test.mjs
+        run: |
+          BREAKLOCK_TOOLBAR_CAPTURE="$RUNNER_TEMP/breaklock-toolbar" BREAKLOCK_NATIVE_WELCOME=1 timeout --kill-after=10s 100s xvfb-run -a -s "-screen 0 1280x800x24" node --test --test-isolation=none extension/welcome.test.mjs
+      - name: Save native Chrome toolbar screenshots
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: breaklock-chrome-toolbar
+          path: ${{ runner.temp }}/breaklock-toolbar/*.png
+          if-no-files-found: error

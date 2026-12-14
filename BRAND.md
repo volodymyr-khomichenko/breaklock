@@ -48,7 +48,9 @@ The extension copies of the four PNG icons live in `extension/icons/` and must s
 
 ## Interface
 
-- Popup is 320px and uses the Clean Focus interface: approved logo, Ready to focus / Focus session / Break, a large countdown, session settings only while idle, a collapsible Allowed websites list, and a full-width Open App button.
+The approved timer appearance before Task 05 is the visual reference (commit `7786451a109617282ebe842d1af6c6800cb40c79`). New controls follow that design. Changes to approved typography, colors, spacing, layout, or components require Product Owner approval.
+
+- The 320 px popup uses the Clean Focus interface with the approved logo, phase heading, countdown, session copy, and full-width Open App button. While idle, Session Settings keeps the Work and Rest steppers, followed by the compact Focus Presets selector. Settings and Statistics open in separate tabs from their header icons.
 - The standalone window is 420×760 and uses the same interface. It shows the next break time during a focus session, and says clearly when the extension is not connected and website blocking is not active.
 - Off state button: Start session. Stopping a focus session asks Start break or Just stop.
 - Break lock is the Clean Focus screen: white background, the approved logo and Breaklock wordmark, “BREAK IN PROGRESS”, a large countdown, an elapsed progress bar, the local unlock time, one slogan with a supporting sentence, three non-interactive activity cards, and the footer “DEEP WORK. REAL BREAKS.” The same content set stays up for the whole break and rotates through all 20 sets before repeating.

@@ -8,5 +8,5 @@
 .session-root .ask{margin:0;text-align:center;font-size:14px}
 .session-root button:disabled{opacity:.55;cursor:default}
 .session-root .extend-focus.secondary{width:auto;height:auto;min-height:28px;padding:2px 8px;margin-inline-start:6px;font-size:12px}
-.session-root .preset-picker{padding:11px 13px}
+.session-root .preset-picker{margin-top:6px}
 .session-root .note{margin:0;color:var(--muted);font-size:12px;line-height:1.5}

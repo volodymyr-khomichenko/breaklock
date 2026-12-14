@@ -146,7 +146,8 @@ test("concurrent popup and companion extensions share one persisted deadline and
   assert.equal(alarms.get("focus-reminder-1").scheduledTime, state.endsAt - 60_000);
   assert.equal(alarms.has("focus-reminder-3"), false);
   assert.deepEqual(state.reminderReceipt, { endsAt: state.endsAt, minutes: [3], authorized: [3] });
-  assert.ok(Number(badges.at(-1)) >= 7);
+  assert.match(badges.at(-1), /^\d+m$/);
+  assert.ok(parseInt(badges.at(-1), 10) >= 7);
   await start();
   assert.equal((await request({ type: "get" })).endsAt, state.endsAt);
   assert.equal((await request({ type: "extend-focus", endsAt: state.endsAt }, false, popup)).rejected, true);

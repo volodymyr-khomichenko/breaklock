@@ -1,5 +1,5 @@
 /* global chrome */
-import { FOCUS_EXTENSION_MINUTES, formatRemaining } from "./cycle.js";
+import { clampMinutes, FOCUS_EXTENSION_MINUTES, formatRemaining } from "./cycle.js";
 import { progressPercent, unlockLabel } from "./break-sets.js";
 import { CUSTOM_PRESET_ID, presetLabel, presetOptions } from "./presets.js";
 
@@ -20,6 +20,8 @@ const extendEl = document.querySelector("#extend-focus");
 const sloganEl = document.querySelector("#slogan");
 const nextEl = document.querySelector("#next");
 const nextLabelEl = document.querySelector("#next-label");
+const minutesSection = document.querySelector("#minutes");
+const durationInputs = { work: document.querySelector("#work"), break: document.querySelector("#break") };
 const presetSection = document.querySelector("#presets");
 const presetPicker = document.querySelector("#preset-choice");
 const presetStatus = document.querySelector("#preset-status");
@@ -42,7 +44,7 @@ function showPresets() {
     presetPicker.replaceChildren(...options.map((option) => new Option(presetLabel(option), option.id)));
   }
   presetPicker.value = id;
-  presetPicker.disabled = applyingPreset;
+  presetPicker.disabled = applyingPreset || savingDuration > 0;
 }
 
 async function loadPresets() {
@@ -82,6 +84,45 @@ presetPicker.addEventListener("change", async () => {
     paint();
   }
 });
+
+let savingDuration = 0;
+let durationQueue = Promise.resolve();
+
+function changeDuration(kind, raw, delta) {
+  if (state?.phase !== "off" || applyingPreset) return;
+  savingDuration += 1;
+  paint();
+  durationQueue = durationQueue.then(async () => {
+    if (state?.phase !== "off") return;
+    const { workMinutes, breakMinutes } = state;
+    const key = kind === "work" ? "workMinutes" : "breakMinutes";
+    const value = clampMinutes(kind, delta ? state[key] + delta : raw);
+    if (state[key] === value) return;
+    const durations = { workMinutes, breakMinutes, [key]: value };
+    const next = await chrome.runtime.sendMessage({ type: "manual-duration", ...durations });
+    if (!next || next.error) throw new Error(next?.error ?? "Could not save durations.");
+    presetChoice = { id: CUSTOM_PRESET_ID, custom: durations };
+    showState(next);
+  }).catch((error) => {
+    presetStatus.hidden = false;
+    presetStatus.textContent = error.message;
+  }).finally(() => {
+    savingDuration -= 1;
+    paint();
+  });
+}
+
+for (const [kind, input] of Object.entries(durationInputs)) {
+  input.addEventListener("change", () => {
+    if (input.value !== "") changeDuration(kind, input.value);
+  });
+  input.addEventListener("blur", () => paint());
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") input.blur();
+  });
+  document.querySelector(`#${kind}-dec`).addEventListener("click", () => changeDuration(kind, null, -1));
+  document.querySelector(`#${kind}-inc`).addEventListener("click", () => changeDuration(kind, null, 1));
+}
 
 function hint() {
   if (!state) return "";
@@ -125,11 +166,15 @@ function paint() {
   nextEl.hidden = state.phase !== "work";
   nextLabelEl.textContent = `${state.breakMinutes}-minute break`;
   toggleEl.textContent = state.phase === "off" ? "Start session" : locked ? "Locked" : "Stop session";
-  toggleEl.disabled = locked || applyingPreset;
+  toggleEl.disabled = locked || applyingPreset || savingDuration > 0;
   toggleEl.classList.toggle("primary", state.phase === "off");
   toggleEl.classList.toggle("secondary", state.phase !== "off");
   const setupPending = state.phase === "off" && Boolean(state.setupRequiredVersion);
+  minutesSection.hidden = running;
   presetSection.hidden = running || setupPending;
+  for (const [kind, input] of Object.entries(durationInputs)) {
+    if (document.activeElement !== input) input.value = String(kind === "work" ? state.workMinutes : state.breakMinutes);
+  }
   setupEl.hidden = !setupPending;
   toggleEl.hidden = setupPending || (asking && state.phase === "work");
   choiceEl.hidden = !(asking && state.phase === "work");
@@ -140,6 +185,7 @@ function paint() {
 async function call(message) {
   const attempt = extensionAttempt;
   const next = await chrome.runtime.sendMessage(message);
+  if (message.type === "get" && savingDuration) return;
   if (attempt !== extensionAttempt || !next || next.error) return;
   showState(next);
 }
