@@ -327,7 +327,9 @@ test("capture Quick Start", nativeOptions, async (t) => {
   await delay(400);
   shot("unpinned-debug", 800, 0, 480, 150);
   click(1167, 62);
-  await delay(500);
+  await delay(300);
+  py("quick-start-click.py", 1097, 224, "move");
+  await delay(100);
   shot("pin", 765, 31, 515, 300);
   click(742, 115);
   await browserTab.close();
@@ -343,15 +345,6 @@ test("capture Quick Start", nativeOptions, async (t) => {
   await settings.getByText(/Eryn/, { exact: false }).first().waitFor({state:"attached"});
   await settings.locator("#focus-reminders").screenshot({ path: join(capture, "reminders.png") });
   await settings.close();
-  await popup.evaluate(async () => {
-    await chrome.runtime.sendMessage({ type: "enable" });
-    await chrome.runtime.sendMessage({ type: "disable", takeBreak: true });
-  });
-  const lock = await fixture.context.newPage();
-  await lock.goto(new URL("lock.html", worker.url()).href);
-  await lock.locator("#time").filter({hasNotText:"00:00"}).waitFor();
-  await lock.screenshot({path:join(capture, "break.png")});
-  await popup.evaluate(() => chrome.runtime.sendMessage({type:"disable",takeBreak:false}));
   await fixture.close();
   await pinToolbar(fixture.profile, id);
   worker = await fixture.launch();
@@ -364,4 +357,15 @@ test("capture Quick Start", nativeOptions, async (t) => {
   click(1130, 62);
   await delay(500);
   shot("open", 765, 31, 515, 405);
+  click(742, 115);
+  await browserTab.close();
+  await popup.bringToFront();
+  await popup.evaluate(async () => {
+    await chrome.runtime.sendMessage({ type: "enable" });
+    await chrome.runtime.sendMessage({ type: "disable", takeBreak: true });
+  });
+  const lock = await fixture.context.newPage();
+  await lock.goto(new URL("lock.html", worker.url()).href);
+  await lock.locator("#time").filter({hasNotText:"00:00"}).waitFor();
+  await lock.screenshot({path:join(capture, "break.png")});
 });
