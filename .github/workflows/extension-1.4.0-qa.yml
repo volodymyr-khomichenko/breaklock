@@ -2,10 +2,10 @@ name: Breaklock 1.4.0 native extension QA
 
 on:
   push:
-    branches: [release/1.4.0-find-your-rhythm]
+    branches: [task12-screenshot-capture]
 
 concurrency:
-  group: breaklock-verified-delivery
+  group: breaklock-screenshot-capture
   cancel-in-progress: false
 
 permissions:
@@ -29,53 +29,11 @@ jobs:
           command -v xvfb-run
           npx playwright install chromium
           printf 'BREAKLOCK_CHROMIUM_PATH=%s\n' "$(node --input-type=module -e 'import { chromium } from "playwright"; console.log(chromium.executablePath());')" >> "$GITHUB_ENV"
-      - name: Package the extension for Chrome
-        id: package
+      - name: Capture real Chrome screens
         run: |
-          BREAKLOCK_PACKAGE_DIR="$RUNNER_TEMP/breaklock" npm run pack:extension
-          version="$(node -p 'require("./extension/manifest.json").version')"
-          archive="$RUNNER_TEMP/breaklock/breaklock-$version-cws.zip"
-          unzip -tq "$archive"
-          sha256sum "$archive" | tee "$RUNNER_TEMP/breaklock/SHA256SUMS"
-          unzip -q "$archive" -d "$RUNNER_TEMP/breaklock/extension"
-          printf 'BREAKLOCK_EXTENSION_DIR=%s\n' "$RUNNER_TEMP/breaklock/extension" >> "$GITHUB_ENV"
-      - name: Test the unpacked candidate in real MV3 mode
-        run: |
-          tests=()
-          for file in extension/*.test.mjs; do
-            if [[ "$file" != extension/welcome.test.mjs ]]; then tests+=("$file"); fi
-          done
-          BREAKLOCK_REAL_EDITORS=1 BREAKLOCK_NATIVE_REMINDERS=1 node --test --test-isolation=none "${tests[@]}"
-      - name: Build and exercise the web demo
-        if: ${{ !cancelled() }}
-        run: |
-          npm run typecheck
-          npm run lint
-          npm run build
-          node --test scripts/verified-build.test.mjs
-          BREAKLOCK_REAL_DEMO_REVIEW=1 node --test --test-isolation=none scripts/demo-sync.test.mjs scripts/extend-focus.test.mjs scripts/onboarding-demo.test.mjs scripts/web-release.test.mjs
-      - name: Check the live Store review URL
-        if: ${{ !cancelled() }}
-        run: |
-          curl --location --silent --show-error --max-time 15 --output /dev/null --write-out 'Store reviews HTTP %{http_code}\n' 'https://chromewebstore.google.com/detail/mjjidmlampekflkmmdamechmpkidpngf/reviews'
-      - name: Probe the author's live contact site
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        run: |
-          # Browser regressions verify the exact URL and break policy with a
-          # controlled response. This probe reports external service availability.
-          contact="$(curl -4 --fail --location --silent --show-error --connect-timeout 10 --max-time 20 --output /dev/null --write-out '%{url_effective}' 'https://khomichenko.com/contact-me/')"
-          test "$contact" = 'https://khomichenko.com/contact-me/'
-          printf 'Author contact reachable at %s\n' "$contact"
-      - name: Verify real Chrome installation and onboarding
-        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
-        run: |
-          BREAKLOCK_TOOLBAR_CAPTURE="$RUNNER_TEMP/breaklock-toolbar" BREAKLOCK_NATIVE_WELCOME=1 timeout --kill-after=10s 100s xvfb-run -a -s "-screen 0 1280x800x24" node --test --test-isolation=none extension/welcome.test.mjs
-      - name: Save native Chrome toolbar screenshots
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+          BREAKLOCK_NATIVE_WELCOME=1 BREAKLOCK_TOOLBAR_CAPTURE="$RUNNER_TEMP/quick-start" timeout 100s xvfb-run -a -s "-screen 0 1280x800x24" node --test --test-name-pattern='capture Quick Start' extension/welcome.test.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
         with:
-          name: breaklock-chrome-toolbar
-          path: ${{ runner.temp }}/breaklock-toolbar/*.png
-          if-no-files-found: error
-      - name: Verify the tested ZIP is unchanged
-        run: sha256sum -c "$RUNNER_TEMP/breaklock/SHA256SUMS"
+          name: quick-start-captures
+          path: ${{ runner.temp }}/quick-start

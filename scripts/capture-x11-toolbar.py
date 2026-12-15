@@ -26,8 +26,8 @@ close_display = bind("XCloseDisplay", c.c_int, c.c_void_p)
 display = open_display(None)
 if not display:
     raise RuntimeError("No Xvfb display for the headed Chrome test")
-width, height = 460, 96
-image = get_image(display, root_window(display), 820, 0, width, height, 0xFFFFFF, 2)
+x, y, width, height = map(int, sys.argv[2:]) if len(sys.argv) > 2 else (820, 0, 460, 96)
+image = get_image(display, root_window(display), x, y, width, height, 0xFFFFFF, 2)
 if not image:
     close_display(display)
     raise RuntimeError("X11 could not capture the Chrome toolbar")
