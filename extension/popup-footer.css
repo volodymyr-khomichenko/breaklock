@@ -1,0 +1,62 @@
+.popup > main:has(.popup-links) { padding-block-end: 10px; }
+.popup .popup-links { display: grid; gap: 3px; }
+.popup .popup-links svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.popup .popup-whats-new {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-inline: 4px;
+  background: #eef2ff;
+  border: 1px solid #e0e7fb;
+  border-radius: 6px;
+}
+.popup .popup-whats-new a {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding-inline: 3px;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.popup .popup-whats-new a:hover span { text-decoration: underline; }
+.popup .popup-whats-new .popup-footer-external { width: 12px; height: 12px; color: var(--muted); }
+.popup .popup-whats-new .popup-whats-new-dismiss,
+.popup .popup-footer-row a {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: var(--muted);
+  background: transparent;
+}
+.popup .popup-whats-new .popup-whats-new-dismiss:hover,
+.popup .popup-footer-row a:hover { background: #e3eafc; color: var(--accent); }
+.popup .popup-links a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.popup .popup-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 24px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.popup .popup-footer-row nav { display: flex; align-items: center; gap: 4px; }
+.popup .popup-links .popup-footer-sparkles, .popup .popup-links .popup-footer-star { color: var(--accent); }
+.popup .popup-links .popup-footer-star { fill: currentColor; }

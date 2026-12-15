@@ -27,6 +27,9 @@ import welcomeReminders from "../../extension/welcome-images/reminders.webp?no-i
 import welcomeStart from "../../extension/welcome-images/start.webp?no-inline";
 import welcomeBreak from "../../extension/welcome-images/break.webp?no-inline";
 import welcomeCss from "../../extension/welcome.css?inline";
+import { version as extensionVersion } from "../../extension/manifest.json";
+import { bindPopupFooter, popupFooterMarkup } from "../../extension/popup-footer.js";
+import popupFooterCss from "../../extension/popup-footer.css?inline";
 import popupCss from "../../extension/popup.css?inline";
 import sessionCss from "../session.css?inline";
 
@@ -120,6 +123,25 @@ function WelcomeDemo() {
   return <><style>{welcomeCss}</style><div dangerouslySetInnerHTML={{
     __html: welcomeMarkup({ images, logo: "/brand/logo-mark.svg", preview: true }),
   }} /></>;
+}
+
+const timerFooterMarkup = popupFooterMarkup(extensionVersion);
+
+function PopupFooter() {
+  const links = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!links.current) return;
+    return bindPopupFooter(links.current, extensionVersion, {
+      async read(key) { return localStorage.getItem(key) === "true"; },
+      async write(key) { localStorage.setItem(key, "true"); },
+    });
+  }, []);
+  return (
+    <div>
+      <footer className="footer">DEEP WORK. REAL BREAKS.</footer>
+      <div ref={links} className="popup-links" dangerouslySetInnerHTML={{ __html: timerFooterMarkup }} />
+    </div>
+  );
 }
 
 function Timer({ companion }: { companion: boolean }) {
@@ -407,7 +429,7 @@ function Timer({ companion }: { companion: boolean }) {
   const setupPending = link === "on" && !running && setupRequiredVersion;
   const session = (
     <>
-      <style>{popupCss + navigationCss + sessionCss}</style>
+      <style>{popupCss + navigationCss + popupFooterCss + sessionCss}</style>
       <div className={companion ? "session-root popup app" : "session-root popup"}>
         <main>
           <header className="brand">
@@ -519,7 +541,7 @@ function Timer({ companion }: { companion: boolean }) {
                 : "Extension not connected. Website blocking is not active."}
             </p>
           )}
-          <footer className="footer">DEEP WORK. REAL BREAKS.</footer>
+          <PopupFooter />
         </main>
       </div>
     </>

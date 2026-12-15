@@ -2,6 +2,15 @@
 import { clampMinutes, FOCUS_EXTENSION_MINUTES, formatRemaining } from "./cycle.js";
 import { progressPercent, unlockLabel } from "./break-sets.js";
 import { CUSTOM_PRESET_ID, presetLabel, presetOptions } from "./presets.js";
+import { bindPopupFooter, popupFooterMarkup } from "./popup-footer.js";
+
+const footer = document.querySelector("#popup-links");
+const { version } = chrome.runtime.getManifest();
+footer.innerHTML = popupFooterMarkup(version);
+bindPopupFooter(footer, version, {
+  async read(key) { return (await chrome.storage.local.get(key))[key] === true; },
+  async write(key) { return chrome.storage.local.set({ [key]: true }); },
+});
 
 const phaseEl = document.querySelector("#phase");
 const timeEl = document.querySelector("#time");

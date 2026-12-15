@@ -122,6 +122,13 @@ test("real MV3 first install opens the static guide once and preserves the norma
   await popup.getByRole("heading", { name: "One-time setup" }).waitFor();
   assert.equal((await popup.evaluate(() => chrome.runtime.sendMessage({ type: "enable" }))).rejected, true);
   await popup.evaluate(() => chrome.storage.local.set({ feedbackHidden: true }));
+  const version = await popup.evaluate(() => chrome.runtime.getManifest().version);
+  await popup.getByRole("link", { name: `What's new in v${version}?` }).waitFor();
+  await popup.bringToFront();
+  await popup.getByRole("button", { name: "Dismiss what's new" }).press("Enter");
+  const dismissKey = `whatsNewDismissed:${version}`;
+  await popup.waitForFunction(async (key) => (await chrome.storage.local.get(key))[key] === true, dismissKey);
+  assert.equal(await popup.getByRole("link", { name: "Rate Breaklock" }).isVisible(), true);
   await popup.close();
   await fixture.close();
 
@@ -130,6 +137,9 @@ test("real MV3 first install opens the static guide once and preserves the norma
   const restarted = await stateFrom(popup);
   assert.equal(restarted.phase, "off");
   assert.equal(restarted.feedbackHidden, true);
+  assert.equal(await popup.evaluate(async (key) => (await chrome.storage.local.get(key))[key], dismissKey), true);
+  assert.equal(await popup.locator(".popup-whats-new").isVisible(), false);
+  await popup.getByRole("navigation", { name: "Breaklock links" }).waitFor();
   assert.deepEqual(fixture.welcomePages(), []);
 
   await popup.bringToFront();
@@ -173,6 +183,7 @@ test("real Chrome update preserves the active timer and existing data without op
   await bounded(seed.evaluate(({ data, days, deadline }) => chrome.storage.local.set({
     ...data, enabled: true, phase: "work", workMinutes: 24, breakMinutes: 6, endsAt: deadline,
     setupAcknowledgedVersion: chrome.runtime.getManifest().version,
+    [`whatsNewDismissed:${chrome.runtime.getManifest().version}`]: true,
     welcomeOpened: false, statistics: { days, cursor: null },
   }), { data: retained, days: history, deadline: endsAt }), "saving the existing installation");
   assert.deepEqual(await seed.evaluate(async () => (await chrome.storage.local.get(["statistics"])).statistics.days), history);
@@ -192,7 +203,9 @@ test("real Chrome update preserves the active timer and existing data without op
   const popup = await fixture.openPopup();
   assert.equal(await popup.evaluate(() => chrome.runtime.getManifest().version), "1.4.1");
   assert.equal(new URL(popup.url()).hostname, id);
-  console.log("Chrome reloaded the unpacked extension after the version change.");
+  await popup.getByRole("link", { name: "What's new in v1.4.1?" }).waitFor();
+  assert.equal(await popup.locator(".popup-footer-row > span").textContent(), "v1.4.1");
+  console.log("Chrome reloaded the unpacked extension and showed the banner for the updated version.");
   const upgraded = await stateFrom(popup);
   assert.equal(upgraded.endsAt, endsAt);
   assert.equal(upgraded.feedbackHidden, true);

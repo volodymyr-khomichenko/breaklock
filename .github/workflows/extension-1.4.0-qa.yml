@@ -58,7 +58,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           curl --location --silent --show-error --max-time 15 --output /dev/null --write-out 'Store reviews HTTP %{http_code}\n' 'https://chromewebstore.google.com/detail/mjjidmlampekflkmmdamechmpkidpngf/reviews'
-      - name: Probe the author's live contact site
+      - name: Probe the author's live contact and changelog pages
         if: ${{ !cancelled() }}
         continue-on-error: true
         run: |
@@ -67,6 +67,7 @@ jobs:
           contact="$(curl -4 --fail --location --silent --show-error --connect-timeout 10 --max-time 20 --output /dev/null --write-out '%{url_effective}' 'https://khomichenko.com/contact-me/')"
           test "$contact" = 'https://khomichenko.com/contact-me/'
           printf 'Author contact reachable at %s\n' "$contact"
+          curl -4 --location --silent --show-error --connect-timeout 10 --max-time 20 --output /dev/null --write-out 'Author changelog HTTP %{http_code} %{url_effective}\n' 'https://khomichenko.com/breaklock/changelog/'
       - name: Verify real Chrome installation and onboarding
         if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         run: |

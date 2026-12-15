@@ -7,12 +7,14 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { preview } from "vite";
 import { normalizeHosts } from "../extension/cycle.js";
+import { readPresets } from "../extension/presets.js";
 import { APP_ORIGINS } from "../extension/link.js";
 
 const idle = {
   enabled: false, phase: "off", endsAt: null, workMinutes: 30, breakMinutes: 15,
   stopAfterBreak: false, allowHosts: [], setupRequiredVersion: null,
 };
+const { version: extensionVersion } = JSON.parse(await readFile(new URL("../extension/manifest.json", import.meta.url), "utf8"));
 const startingLabel = "Starting…";
 const privateDownload = "https://breaklock-5tq57lz6h-volodymyrkhomichenko.vercel.app/__breaklock_technical/breaklock-1.3.24-cws.zip";
 const reloadText = "Before starting your first session after installing or updating Breaklock, save your work and manually reload your open tabs.";
@@ -31,9 +33,10 @@ async function launch(t) {
 async function openPage(browser, send, savedDemo = null) {
   const page = await browser.newPage();
   await page.exposeBinding("breaklockTestReply", (_source, command) => send(command));
-  await page.addInitScript((demo) => {
+  await page.addInitScript(({ demo, version }) => {
     if (demo) localStorage.setItem("breaklock", JSON.stringify(demo));
     Object.defineProperty(chrome, "runtime", { value: {
+      getManifest: () => ({ version }),
       sendMessage(first, command, callback) {
         if (typeof first !== "string") return globalThis.breaklockTestReply(first);
         void globalThis.breaklockTestReply(command).then(callback);
@@ -41,8 +44,12 @@ async function openPage(browser, send, savedDemo = null) {
     } });
     if (!chrome.storage) Object.defineProperty(chrome, "storage", { value: {
       onChanged: { addListener() {}, removeListener() {} },
+      local: {
+        async get(key) { return { [key]: localStorage.getItem(key) === "true" }; },
+        async set(values) { for (const [key, value] of Object.entries(values)) localStorage.setItem(key, String(value)); },
+      },
     } });
-  }, savedDemo);
+  }, { demo: savedDemo, version: extensionVersion });
   return page;
 }
 
@@ -226,6 +233,7 @@ test("setup fits the default popup and remains keyboard accessible with enlarged
   const start = page.getByRole("button", { name: "Start session" });
   const acknowledge = page.getByRole("button", { name: "I’ve saved and reloaded my tabs" });
   await acknowledge.waitFor();
+  await page.getByRole("link", { name: `What's new in v${extensionVersion}?` }).waitFor();
   assert.equal(await start.isVisible(), false);
   const measure = () => page.evaluate(() => ({
     viewportHeight: innerHeight,
@@ -261,6 +269,84 @@ test("setup fits the default popup and remains keyboard accessible with enlarged
   assert.deepEqual(acknowledgments, [{ type: "acknowledge-setup", version }]);
   assert.equal(await page.getByRole("heading", { name: "One-time setup" }).isVisible(), false);
   t.diagnostic(`default dimensions: ${JSON.stringify(normal)}; enlarged dimensions: ${JSON.stringify(enlarged)}`);
+});
+
+test("popup footer links open separate tabs and dismissing removes only the banner", { timeout: 25_000 }, async (t) => {
+  const browser = await launch(t);
+  const page = await openPage(browser, (command) => command.type === "presets-get" ? { presets: readPresets() } : idle);
+  await page.setViewportSize({ width: 320, height: 600 });
+  const targets = [
+    [`What's new in v${extensionVersion}?`, "https://khomichenko.com/breaklock/changelog/"],
+    ["What's New / Changelog", "https://khomichenko.com/breaklock/changelog/"],
+    ["Rate Breaklock", "https://chromewebstore.google.com/detail/mjjidmlampekflkmmdamechmpkidpngf/reviews"],
+    ["Contact the author", "https://khomichenko.com/contact-me/"],
+  ];
+  for (const url of new Set(targets.map(([, url]) => url))) {
+    await page.context().route(url, (route) => route.fulfill({ body: "<title>Destination</title>", contentType: "text/html" }));
+  }
+  await loadPopup(page);
+  const banner = page.locator(".popup-whats-new");
+  await banner.waitFor();
+  const row = page.locator(".popup-footer-row");
+  assert.equal((await row.innerText()).trim(), `v${extensionVersion}`);
+  for (const [name, url] of targets) {
+    const link = page.getByRole("link", { name, exact: true });
+    assert.equal(await link.getAttribute("href"), url);
+    assert.equal(await link.getAttribute("target"), "_blank");
+    assert.equal(await link.getAttribute("rel"), "noopener");
+    if (!name.endsWith("?")) assert.equal(await link.getAttribute("title"), name);
+    if (url.startsWith("https://chromewebstore.google.com/") && process.env.BREAKLOCK_REAL_DEMO_REVIEW !== "1") {
+      // Managed local Chromium blocks Store navigation. CI exercises the new tab.
+      await link.evaluate((node) => node.addEventListener("click", (event) => {
+        event.preventDefault();
+        node.dataset.activated = String(event.isTrusted);
+      }, { once: true }));
+      await link.press("Enter");
+      assert.equal(await link.getAttribute("data-activated"), "true");
+      continue;
+    }
+    const [tab] = await Promise.all([
+      page.context().waitForEvent("page", { timeout: 6_000 }),
+      link.press("Enter"),
+    ]);
+    await tab.waitForURL(url);
+    assert.equal(await tab.evaluate(() => window.opener), null);
+    await tab.close();
+  }
+  const measure = () => page.locator(".popup-links").evaluate((node) => {
+    const slogan = document.querySelector(".footer").getBoundingClientRect();
+    return {
+      height: node.getBoundingClientRect().height,
+      width: document.scrollingElement.scrollWidth,
+      scroll: document.scrollingElement.scrollHeight,
+      slogan: [slogan.top + window.scrollY, slogan.left, slogan.width, slogan.height],
+    };
+  });
+  const visible = await measure();
+  assert.equal(visible.width, 320);
+  assert.ok(visible.scroll <= 625, JSON.stringify(visible));
+  const capture = process.env.BREAKLOCK_POPUP_FOOTER_SCREENSHOTS;
+  async function screenshot(name) {
+    if (!capture) return;
+    await mkdir(capture, { recursive: true });
+    await page.locator("main").screenshot({ path: join(capture, name), scale: "css" });
+  }
+  await page.evaluate(() => document.activeElement.blur());
+  await screenshot("whats-new-visible.png");
+  await page.getByRole("button", { name: "Dismiss what's new" }).press("Enter");
+  const hidden = await measure();
+  assert.equal(await banner.boundingBox(), null);
+  assert.equal(hidden.height, await row.evaluate((node) => node.getBoundingClientRect().height));
+  assert.ok(hidden.height < visible.height);
+  assert.equal(hidden.scroll, 600);
+  assert.deepEqual(hidden.slogan, visible.slogan);
+  assert.equal(await row.locator("a").first().evaluate((link) => link === document.activeElement), true);
+  await page.evaluate(() => document.activeElement.blur());
+  await screenshot("whats-new-dismissed.png");
+  await page.reload();
+  await row.waitFor();
+  assert.equal(await banner.isVisible(), false);
+  for (const [name] of targets.slice(1)) assert.equal(await page.getByRole("link", { name, exact: true }).isVisible(), true);
 });
 
 test("the privacy route discloses extension storage, tab eligibility and companion access", { timeout: 15_000 }, async (t) => {

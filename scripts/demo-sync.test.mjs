@@ -494,16 +494,18 @@ test("the web timer shares the popup's 320 px layout and typography", options, a
     const body = await readFile(asset(file)).catch(() => null);
     await route.fulfill(body ? { body, contentType: mime[file.split(".").at(-1)] } : { status: 404 });
   });
-  await popup.addInitScript(() => {
+  const { version } = JSON.parse(await readFile(asset("manifest.json"), "utf8"));
+  await popup.addInitScript((version) => {
     let state = { enabled: false, phase: "off", workMinutes: 30, breakMinutes: 15, endsAt: null, allowHosts: [] };
     Object.defineProperty(globalThis.chrome, "runtime", { value: {
+      getManifest: () => ({ version }),
       async sendMessage(message) {
         if (message.type === "presets-get") return { presets: [] };
         if (message.type === "enable") state = { ...state, enabled: true, phase: "work", endsAt: Date.now() + 30 * 60_000 };
         return state;
       },
     } });
-  });
+  }, version);
   await popup.goto("http://breaklock-popup.test/popup.html");
 
   const dimensions = (target, selectors) => target.evaluate((keys) => keys.map((key) => {
@@ -525,4 +527,22 @@ test("the web timer shares the popup's 320 px layout and typography", options, a
   assert.deepEqual(await dimensions(page, active), await dimensions(popup, active));
   assert.equal((await dimensions(page, [".time"]))[0][6], "80px");
   await popup.close();
+});
+
+
+test("the web demo keeps its What's New preference across reloads", options, async (t) => {
+  const { page, url } = await fixture(t);
+  const { version } = JSON.parse(await readFile(new URL("../extension/manifest.json", import.meta.url), "utf8"));
+  const demo = `${url}/?demo=1`;
+  await page.goto(demo);
+  const banner = page.getByRole("link", { name: `What's new in v${version}?` });
+  await banner.waitFor();
+  await page.getByRole("button", { name: "Dismiss what's new" }).click();
+  assert.equal(await banner.isVisible(), false);
+  await page.reload();
+  const footer = page.getByRole("navigation", { name: "Breaklock links" });
+  await footer.waitFor();
+  assert.equal(await page.evaluate((current) => localStorage.getItem(`whatsNewDismissed:${current}`), version), "true");
+  assert.equal(await banner.isVisible(), false);
+  assert.equal(await footer.getByRole("link").count(), 3);
 });
