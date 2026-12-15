@@ -8,6 +8,7 @@ const sandbox = { URL };
 sandbox.globalThis = sandbox;
 vm.runInNewContext(source, sandbox);
 const {
+  isAuthorWebsite,
   overlayAction,
   documentAction,
   attachConstructableSheet,
@@ -47,6 +48,18 @@ test("a queued blocked URL does not cover the document the tab has moved to", ()
   );
   assert.equal(documentAction("break", 5_000, 5_000, "https://news.example/", allow), "unlock");
   assert.equal(documentAction("work", 5_000, 9_000, "https://news.example/", allow), "unlock");
+});
+
+test("the built-in author exception matches only its two HTTP(S) hostnames", () => {
+  for (const url of [
+    "https://khomichenko.com/", "http://www.khomichenko.com/contact-me/?subject=feedback#form",
+    "https://www.KHOMICHENKO.com/articles/design",
+  ]) assert.equal(isAuthorWebsite(url), true, url);
+  for (const url of [
+    "https://sub.khomichenko.com/", "https://khomichenko.com.example.test/",
+    "https://khomichenko.com@example.test/", "https://example.test/khomichenko.com/",
+    "ftp://khomichenko.com/", "blob:https://khomichenko.com/id", "not a URL",
+  ]) assert.equal(isAuthorWebsite(url), false, url);
 });
 
 test("constructable stylesheets are adopted and removed without a style element", () => {

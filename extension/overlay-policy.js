@@ -6,8 +6,15 @@
 (function (root) {
   const AUTHOR_CONTACT_URL = "https://khomichenko.com/contact-me/";
 
-  function isAuthorContact(href) {
-    return typeof href === "string" && href.split("#", 1)[0] === AUTHOR_CONTACT_URL;
+  function isAuthorWebsite(href) {
+    if (typeof href !== "string") return false;
+    try {
+      const { protocol, hostname } = new URL(href);
+      return (protocol === "https:" || protocol === "http:") &&
+        (hostname === "khomichenko.com" || hostname === "www.khomichenko.com");
+    } catch {
+      return false;
+    }
   }
 
   function overlayAction(phase, endsAt, now, allowed) {
@@ -167,7 +174,7 @@
 
   root.__BREAKLOCK_POLICY__ = {
     AUTHOR_CONTACT_URL,
-    isAuthorContact,
+    isAuthorWebsite,
     overlayAction,
     documentAction,
     normalizeHost,

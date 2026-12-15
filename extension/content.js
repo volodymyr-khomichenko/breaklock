@@ -165,9 +165,13 @@ body { margin: 0; }
 
   function actionNow(now = Date.now()) {
     if (topFrame) {
-      if (phase === "break" && policy.isAuthorContact(location.href)) return "ignore";
+      if (phase === "break" && policy.isAuthorWebsite(location.href)) return "ignore";
       return policy.documentAction(phase, endsAt, now, location.href, allowHosts);
     }
+    // The built-in exception follows author documents, not unrelated embeds.
+    if (phase === "break" && policy.isAuthorWebsite(topOrigin) &&
+        (inheritedFrame || policy.isAuthorWebsite(location.href)) &&
+        Array.from(location.ancestorOrigins).every(policy.isAuthorWebsite)) return "ignore";
     const pendingUrl = frameContext?.pendingUrl || pendingTabUrl;
     if (pendingUrl && policy.documentAction(phase, endsAt, now, pendingUrl, allowHosts) === "ignore") return "ignore";
     // This browser-provided origin can settle ordinary host-only policy before
@@ -580,12 +584,6 @@ body { margin: 0; }
   function render() {
     const action = actionNow();
     if (action === "ignore") {
-      if (topFrame && phase === "break" && policy.isAuthorContact(location.href) &&
-          (typeof endsAt !== "number" || Date.now() < endsAt)) {
-        if (host) remove();
-        arm();
-        return;
-      }
       release();
       return;
     }

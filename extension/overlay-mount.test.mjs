@@ -117,6 +117,9 @@ async function fixture(t, url, frameContext) {
       const state = await commands.evaluate(() => chrome.runtime.sendMessage({ type: "get" }));
       assert.equal(state.phase, "break", JSON.stringify(state));
     },
+    async readTimer() {
+      return commands.evaluate(() => chrome.runtime.sendMessage({ type: "get" }));
+    },
     async tabs() {
       return commands.evaluate(() => chrome.tabs.query({}));
     },
@@ -387,8 +390,6 @@ test("feedback stays hidden across tabs, reloads and breaks without weakening th
   await contact.goto(AUTHOR_CONTACT_URL);
   await contact.getByRole("textbox", { name: "Contact message" }).fill("A suggestion");
   assert.equal(await contact.locator(cover).count(), 0);
-  await contact.evaluate(() => history.pushState(null, "", "/elsewhere/"));
-  await contact.locator(cover).waitFor();
   await contact.close();
   await page.reload();
   await page.locator(cover).waitFor();
@@ -425,6 +426,78 @@ test("feedback stays hidden across tabs, reloads and breaks without weakening th
   await page.mouse.click((border[0] + border[4]) / 2, (border[1] + border[5]) / 2);
   assert.ok(await accessible("Hide feedback area"));
   assert.ok(await accessible("Contact the author"));
+  assert.equal(await page.locator(cover).count(), 1);
+});
+
+test("both author hosts stay usable during a break while unrelated pages and frames stay blocked", {
+  ...testOptions, skip: domFixture && "Requires a real MV3 worker and native navigation",
+}, async (t) => {
+  const confirmation = "https://khomichenko.com/feedback-received/";
+  const article = "https://www.khomichenko.com/articles/example/";
+  const external = "https://khomichenko.com.example.test/";
+  const subdomain = "https://other.khomichenko.com/";
+  const url = await serve(t, () => "<!doctype html><title>Blocked tab</title>");
+  const { page, load, start, readTimer } = await fixture(t, url);
+  const context = page.context();
+  await context.route(AUTHOR_CONTACT_URL, (route) => route.fulfill({
+    contentType: "text/html",
+    body: '<!doctype html><form method="post" action="' + confirmation + '">' +
+      '<label>Feedback <textarea name="message" required></textarea></label><button>Send feedback</button></form>' +
+      '<iframe title="Author frame" src="/embedded/"></iframe><iframe title="External frame" src="' + external + '"></iframe>',
+  }));
+  await context.route("https://khomichenko.com/embedded/", (route) => route.fulfill({
+    contentType: "text/html", body: "<!doctype html><label>Author field <input></label>",
+  }));
+  let submission;
+  await context.route(confirmation, (route) => {
+    submission = [route.request().method(), route.request().postData()];
+    return route.fulfill({
+      contentType: "text/html", body: '<!doctype html><p>Feedback received</p><a href="' + article + '">Author article</a>',
+    });
+  });
+  await context.route(article, (route) => route.fulfill({
+    contentType: "text/html",
+    body: '<!doctype html><a href="' + subdomain + '">Other subdomain</a><a href="' + external + '">External website</a>',
+  }));
+  for (const destination of [external, subdomain]) {
+    await context.route(destination, (route) => route.fulfill({
+      contentType: "text/html",
+      body: "<!doctype html><input id='field'><script>window.keys = 0; field.onkeydown = () => keys++;</script>",
+    }));
+  }
+
+  const custom = ["one.test", "two.test", "three.test", "four.test", "five.test"];
+  await load();
+  await start(custom);
+  const before = await readTimer();
+  await page.locator(cover).waitFor();
+  const author = await context.newPage();
+  await author.goto(AUTHOR_CONTACT_URL);
+  assert.equal(await author.locator(cover).count(), 0);
+  const embedded = author.frameLocator('iframe[title="Author frame"]').getByRole("textbox", { name: "Author field" });
+  await embedded.pressSequentially("usable");
+  assert.equal(await embedded.inputValue(), "usable");
+  const blockedFrame = author.frameLocator('iframe[title="External frame"]').locator("#field");
+  await blockedFrame.press("Enter");
+  assert.equal(await blockedFrame.evaluate(() => window.keys), 0);
+
+  await author.getByRole("textbox", { name: "Feedback" }).fill("Fixture only");
+  await author.getByRole("button", { name: "Send feedback" }).click();
+  await author.getByText("Feedback received").waitFor();
+  assert.deepEqual(submission, ["POST", "message=Fixture+only"]);
+  assert.equal(await author.locator(cover).count(), 0);
+  await author.getByRole("link", { name: "Author article" }).click();
+  await author.waitForURL(article);
+  assert.equal(await author.locator(cover).count(), 0);
+  await author.getByRole("link", { name: "Other subdomain" }).click();
+  await author.locator(cover).waitFor();
+  await author.goBack();
+  await author.locator(cover).waitFor({ state: "detached" });
+  await author.getByRole("link", { name: "External website" }).click();
+  await author.locator(cover).waitFor();
+  assert.equal((await readTimer()).phase, "break");
+  assert.equal((await readTimer()).endsAt, before.endsAt);
+  assert.deepEqual((await readTimer()).allowHosts, custom);
   assert.equal(await page.locator(cover).count(), 1);
 });
 
