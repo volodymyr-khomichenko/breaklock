@@ -50,7 +50,6 @@ type DemoSnapshot = {
 export function createDemoTimer(publish: (snapshot: DemoSnapshot) => void, audioBlocked: () => void) {
   let timer = normalize(undefined);
   let stats: DemoStatistics | null = null;
-  let mode: DemoReminderMode = "off";
   let receipt: Receipt | null = null;
   let observed: { at: number; endsAt: number | null; mode: DemoReminderMode } | null = null;
   let observedSince: number | null = null;
@@ -64,7 +63,7 @@ export function createDemoTimer(publish: (snapshot: DemoSnapshot) => void, audio
       const previous = readDemoTimer(timer);
       const current = catchUp(previous, now);
       const next = update ? update(current, now) : current;
-      mode = options.mode ?? reminderMode(readDemoStorage(modeKey, mode));
+      const mode = options.mode ?? reminderMode(readDemoStorage(modeKey, undefined));
       if (options.mode) writeDemoStorage(modeKey, mode);
 
       const savedStats = options.clear ? null : readDemoStorage(statisticsKey, stats);

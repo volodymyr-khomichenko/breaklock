@@ -17,7 +17,7 @@ export function readDemoPresets() {
 }
 
 function demoReminderPreferences() {
-  return { mode: reminderMode(readDemoStorage(modeKey, "off")), voice: reminderVoice(readDemoStorage(voiceKey, null)) };
+  return { mode: reminderMode(readDemoStorage(modeKey, undefined)), voice: reminderVoice(readDemoStorage(voiceKey, null)) };
 }
 
 export async function requestDemoSettings(message: SettingsMessage) {

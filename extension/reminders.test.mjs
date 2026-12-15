@@ -11,7 +11,7 @@ import { dismissFirstRun } from "../scripts/extension-browser-fixture.mjs";
 import { reminderClip } from "./reminder-clips.js";
 import { authorizeReminder, claimReminder, extendedReminderReceipt, scheduleReminders } from "./reminders.js";
 
-test("focus alarms are opt-in, bounded to reached thresholds and claimed once across restarts", async (t) => {
+test("explicit Off suppresses alarms and default Voice only claims applicable cues once", async (t) => {
   const saved = {};
   const alarms = new Map();
   globalThis.chrome = {
@@ -24,9 +24,10 @@ test("focus alarms are opt-in, bounded to reached thresholds and claimed once ac
   };
   t.after(() => { delete globalThis.chrome; });
   const short = { phase: "work", workMinutes: 2, endsAt: 120_000 };
+  saved.reminderMode = "off";
   await scheduleReminders(short, 0);
   assert.equal(alarms.size, 0);
-  saved.reminderMode = "voice";
+  delete saved.reminderMode;
   await scheduleReminders(short, 0);
   assert.deepEqual([...alarms.keys()], ["focus-reminder-1"]);
   const one = alarms.get("focus-reminder-1");
@@ -63,15 +64,19 @@ test("both scheduled cues resolve to the selected bundled voice after worker res
   globalThis.chrome = { storage: { local: { get: async () => saved, set: async (update) => Object.assign(saved, update) } } };
   t.after(() => { delete globalThis.chrome; });
   const restarted = await import("./reminders.js?voice-restarted");
-  for (const voice of ["eryn", "benjamin", "serena"]) {
+  for (const voice of [undefined, "eryn", "benjamin", "serena"]) {
     saved.reminderVoice = voice;
+    if (voice === undefined) delete saved.reminderMode;
+    else saved.reminderMode = "voice";
+    const expectedVoice = voice ?? "eryn";
     saved.reminderReceipt = null;
     for (const [minutes, when] of [[3, 120_000], [1, 240_000]]) {
       t.mock.timers.setTime(when);
       const alarm = { name: `focus-reminder-${minutes}`, scheduledTime: when };
       const cue = await restarted.claimReminder(saved, alarm);
-      assert.equal(cue.voice, voice);
-      assert.equal(reminderClip(cue.mode, cue.minutes, cue.voice), `${voice}-${minutes === 3 ? "three" : "one"}`);
+      assert.equal(cue.voice, expectedVoice);
+      assert.equal(reminderClip(cue.mode, cue.minutes, cue.voice), `${expectedVoice}-${minutes === 3 ? "three" : "one"}`);
+      assert.equal(await restarted.authorizeReminder({ ...cue, mode: undefined }), false);
       assert.equal(await restarted.authorizeReminder(cue), true);
       assert.equal(await claimReminder(saved, alarm), null);
     }
@@ -246,13 +251,54 @@ test("native Chrome plays all six voice cues and both sound patterns offline wit
   assert.equal(await worker.evaluate(() => globalThis.focusAudioResults.length), cues.length);
 });
 
-test("native Chrome stays silent by default, after Stop, and after restarting past a cue", nativeOptions, async (t) => {
+test("native Chrome schedules and plays both default Eryn cues without saving a preference", nativeOptions, async (t) => {
+  const launch = await audioBrowser(t);
+  let browser = await launch();
+  const popup = await browser.openPopup();
+  const settings = await openSettings(popup);
+  assert.equal(await settings.locator("input[name=reminder]:checked").inputValue(), "voice");
+  assert.equal(await settings.getByRole("combobox", { name: "Reminder voice" }).inputValue(), "eryn");
+  await settings.close();
+  const start = await popup.evaluate(() => chrome.runtime.sendMessage({ type: "enable" }));
+  assert.equal(start.phase, "work");
+  assert.deepEqual(await browser.worker.evaluate(async () => Promise.all([3, 1].map(async (minutes) =>
+    (await chrome.alarms.get(`focus-reminder-${minutes}`)).scheduledTime))),
+  [start.endsAt - 180_000, start.endsAt - 60_000]);
+  await popup.close();
+
+  for (const minutes of [3, 1]) {
+    // Save a session shortly before its cue and reopen the same profile.
+    const endsAt = await browser.worker.evaluate(async (threshold) => {
+      const deadline = Date.now() + 5_000 + threshold * 60_000;
+      await chrome.storage.local.set({ endsAt: deadline, workMinutes: threshold + 1 });
+      return deadline;
+    }, minutes);
+    await browser.context.close();
+    browser = await launch();
+    await watchPlayback(browser.worker);
+    const result = await browser.worker.evaluate(async (deadline) => {
+      const stopAt = Date.now() + 12_000;
+      while (Date.now() < stopAt) {
+        const found = globalThis.focusAudioResults.find(({ message }) => message.endsAt === deadline);
+        if (found) return found;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      return null;
+    }, endsAt);
+    assert.deepEqual(result && [result.message.mode, result.message.voice, result.message.minutes, result.response],
+      ["voice", "eryn", minutes, { played: true }]);
+    assert.deepEqual(await browser.worker.evaluate(() => chrome.storage.local.get(["reminderMode", "reminderVoice"])), {});
+  }
+});
+
+test("native Chrome stays silent with explicit Off, after Stop, and after restarting past a cue", nativeOptions, async (t) => {
   const launch = await audioBrowser(t);
   const { context, worker, openPopup } = await launch();
   await watchPlayback(worker);
   let popup = await openPopup();
-  assert.equal(await savedMode(popup), "off");
+  assert.equal(await savedMode(popup), "voice");
   const silent = await prepareCue(worker, popup, "off", 1);
+  assert.equal(await savedMode(popup), "off");
   const canceled = await prepareCue(worker, popup, "sound", 1);
   const stopped = await popup.evaluate(() => chrome.runtime.sendMessage({ type: "disable", takeBreak: false }));
   assert.equal(stopped.phase, "off");
@@ -369,9 +415,9 @@ test("native Chrome Settings plays all four bundled previews without overlapping
   await settings.reload();
   assert.equal(new URL(settings.url()).pathname, "/settings.html");
   await settings.locator("[data-reminder]:enabled").waitFor();
-  assert.equal(await settings.getByRole("button", { name: /Play preview/ }).count(), 0);
-  await settings.locator("input[value=voice]").check();
-  await settings.getByText("Reminder preference saved.", { exact: true }).waitFor();
+  assert.equal(await settings.locator("input[value=voice]").isChecked(), true);
+  assert.equal(await settings.getByRole("combobox", { name: "Reminder voice" }).inputValue(), "eryn");
+  assert.equal(await settings.getByRole("button", { name: /Play preview/ }).count(), 2);
   const start = await popup.evaluate(() => chrome.runtime.sendMessage({ type: "enable" }));
   assert.equal(start.phase, "work");
   const scheduled = () => worker.evaluate(async () => ({

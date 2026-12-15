@@ -36,8 +36,8 @@ export function settingsMarkup(mode = "extension") {
     <section id="focus-reminders" class="panel" aria-labelledby="reminder-heading">
       <h2 id="reminder-heading">Focus reminders</h2>
       <fieldset data-reminder aria-label="Focus reminder mode" disabled>
-        <label class="mode"><input name="reminder" type="radio" value="off" checked><span><strong>Off</strong><br><span class="note">No audio reminders.</span></span></label>
-        <label class="mode"><input name="reminder" type="radio" value="voice"><span><strong>Voice reminders</strong><br><span class="note">Spoken notifications at three minutes and one minute before the break.</span></span></label>
+        <label class="mode"><input name="reminder" type="radio" value="off"><span><strong>Off</strong><br><span class="note">No audio reminders.</span></span></label>
+        <label class="mode"><input name="reminder" type="radio" value="voice" checked><span><strong>Voice reminders</strong><br><span class="note">Spoken notifications at three minutes and one minute before the break.</span></span></label>
         <label class="mode"><input name="reminder" type="radio" value="sound"><span><strong>Sound reminders</strong><br><span class="note">Soft chimes at three minutes and one minute before the break.</span></span></label>
       </fieldset>
       ${mode === "demo" ? `<p class="note">Keep the timer tab open for reminders. Browsers can block or delay audio in background tabs.</p>` : ""}
@@ -90,7 +90,7 @@ export function mountSettings(root, { request, audioUrl, subscribe }) {
   let savedPresets = [];
   let listed;
   let editing = null;
-  let mode = "off";
+  let mode = reminderMode();
   let voice = reminderVoice();
   let modeRevision = 0;
   let playing;

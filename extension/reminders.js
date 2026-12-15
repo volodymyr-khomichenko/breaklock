@@ -5,7 +5,8 @@ const MAX_DELAY = 8_000;
 const MINUTE = 60_000;
 const ALARMS = [["focus-reminder-3", 3], ["focus-reminder-1", 1]];
 
-export function reminderMode(value) {
+// Resolve a missing preference without overwriting an explicit choice.
+export function reminderMode(value = "voice") {
   return value === "voice" || value === "sound" ? value : "off";
 }
 
@@ -69,7 +70,7 @@ export async function claimReminder(state, alarm, now = Date.now()) {
 }
 
 export async function authorizeReminder(cue) {
-  if (!cue || (cue.minutes !== 1 && cue.minutes !== 3) || reminderMode(cue.mode) === "off") return false;
+  if (!cue || (cue.minutes !== 1 && cue.minutes !== 3) || (cue.mode !== "voice" && cue.mode !== "sound")) return false;
   const state = await chrome.storage.local.get([
     "enabled", "phase", "workMinutes", "endsAt", "focusExtended", "reminderMode", "reminderReceipt",
   ]);
@@ -77,7 +78,7 @@ export async function authorizeReminder(cue) {
   const now = Date.now();
   const claimed = claimedMinutes(state.reminderReceipt, state.endsAt);
   const authorized = authorizedMinutes(state.reminderReceipt, state.endsAt);
-  const valid = state.enabled === true && state.endsAt === cue.endsAt && state.reminderMode === cue.mode &&
+  const valid = state.enabled === true && state.endsAt === cue.endsAt && reminderMode(state.reminderMode) === cue.mode &&
     due !== null && cue.expiresAt === due + MAX_DELAY && now >= due && now <= cue.expiresAt &&
     now < cue.endsAt && claimed.includes(cue.minutes) && !authorized.includes(cue.minutes);
   if (!valid) return false;

@@ -320,10 +320,10 @@ test("demo plays bundled voice and sound in Chromium, reschedules on extension, 
   await page.goto(`${url}/?demo=1`);
   const settings = await openPanel(page, "Settings");
   const mode = (value) => settings.locator(`input[name=reminder][value=${value}]`);
-  await mode("off").waitFor();
-  assert.equal(await mode("off").isChecked(), true);
-  await mode("voice").check();
-  await settings.getByText("Reminder preference saved.", { exact: true }).waitFor();
+  await settings.locator("[data-reminder]:enabled").waitFor();
+  assert.equal(await mode("voice").isChecked(), true);
+  assert.equal(await settings.getByRole("combobox", { name: "Reminder voice" }).inputValue(), "eryn");
+  assert.equal(await settings.evaluate(() => localStorage.getItem("breaklock-demo-reminder-mode")), null);
   await settings.reload();
   await settings.locator("[data-reminder]:enabled").waitFor();
   assert.equal(await mode("voice").isChecked(), true);
@@ -352,6 +352,9 @@ test("demo plays bundled voice and sound in Chromium, reschedules on extension, 
     await setMinutes(settings, "Focus minutes", 2);
     await mode(reminderMode).check();
     await settings.waitForFunction((value) => JSON.parse(localStorage.getItem("breaklock-demo-reminder-mode")) === value, reminderMode);
+    await settings.reload();
+    await settings.locator("[data-reminder]:enabled").waitFor();
+    assert.equal(await mode(reminderMode).isChecked(), true);
     await page.getByRole("button", { name: "Start session" }).click();
     await extend.waitFor();
     const timer = await readTimer(page);
@@ -383,9 +386,8 @@ test("web Settings plays the six voices and both chimes without interrupting the
   const start = await readTimer(page);
   const settings = await openPanel(page, "Settings");
   await settings.locator("[data-reminder]:enabled").waitFor();
-  assert.equal(await settings.getByRole("button", { name: /Play preview/ }).count(), 0);
-  await settings.locator("input[value=voice]").check();
-  await settings.getByText("Reminder preference saved.", { exact: true }).waitFor();
+  assert.equal(await settings.locator("input[value=voice]").isChecked(), true);
+  assert.equal(await settings.getByRole("button", { name: /Play preview/ }).count(), 2);
   assert.match(await settings.getByText(/Your break starts in three minutes/).innerText(), /Start wrapping up your work/);
   assert.match(await settings.getByText(/One minute until your break/).innerText(), /Finish what you’re doing and get ready to rest/);
   const picker = settings.getByRole("combobox", { name: "Reminder voice" });
@@ -447,8 +449,10 @@ for (const voice of ["eryn", "benjamin", "serena"]) {
   test(`web timer schedules both ${voice} recordings across a page reload`, options, async (t) => {
     const { page, url } = await fixture(t);
     await page.addInitScript((chosen) => {
-      localStorage.setItem("breaklock-demo-reminder-mode", JSON.stringify("voice"));
-      localStorage.setItem("breaklock-demo-reminder-voice", JSON.stringify(chosen));
+      if (chosen !== "eryn") {
+        localStorage.setItem("breaklock-demo-reminder-mode", JSON.stringify("voice"));
+        localStorage.setItem("breaklock-demo-reminder-voice", JSON.stringify(chosen));
+      }
       globalThis.scheduledVoice = [];
       const play = HTMLMediaElement.prototype.play;
       HTMLMediaElement.prototype.play = function () {

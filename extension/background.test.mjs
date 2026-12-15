@@ -230,6 +230,30 @@ test("welcome Start validates sender, setup version, and durations, then commits
   assert.equal((await request({ type: "get" })).phase, "off");
 });
 
+test("updating with no reminder preference schedules Voice and keeps all explicit mode choices", async (t) => {
+  const endsAt = Date.now() + 600_000;
+  const { chrome, events, request, start, state, alarms } = workerFixture(t, {
+    enabled: true, phase: "work", endsAt, setupAcknowledgedVersion: "1.3.24",
+  });
+  await start("1.4.0");
+  const sender = { id: chrome.runtime.id, frameId: 0, url: chrome.runtime.getURL("settings.html") };
+  const read = () => request({ type: "reminder-get" }, false, sender);
+  await events.installed({ reason: "update" });
+  assert.deepEqual(await read(), { mode: "voice", voice: "eryn" });
+  assert.equal(Object.hasOwn(state, "reminderMode"), false);
+  for (const minutes of [3, 1]) {
+    assert.equal(alarms.get(`focus-reminder-${minutes}`).scheduledTime, endsAt - minutes * 60_000);
+  }
+
+  for (const mode of ["off", "sound", "voice"]) {
+    assert.deepEqual(await request({ type: "reminder-set", mode }, false, sender), { mode, voice: "eryn" });
+    await events.installed({ reason: "update" });
+    assert.deepEqual(await read(), { mode, voice: "eryn" });
+    assert.equal(alarms.has("focus-reminder-3"), mode !== "off");
+  }
+  assert.equal(state.endsAt, endsAt);
+});
+
 function workerFixture(t, state = {}) {
   const injections = [];
   const releases = [];
