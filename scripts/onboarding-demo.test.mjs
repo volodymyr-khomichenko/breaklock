@@ -18,7 +18,7 @@ async function fixture(t) {
   }
   const browser = await chromium.launch({ channel: "chromium", executablePath: process.env.BREAKLOCK_CHROMIUM_PATH });
   t.after(() => browser.close());
-  const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1150, height: 1050 } });
+  const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } });
   const missing = [];
   if (captured) {
     await context.route(`${origin}/**`, (route) => {
@@ -28,7 +28,7 @@ async function fixture(t) {
         missing.push(path.pathname + path.search);
         return route.abort();
       }
-      return route.fulfill({ status: 200, contentType: entry.mime, body: entry.body });
+      return route.fulfill({ status: 200, contentType: entry.mime, body: entry.base64 ? Buffer.from(entry.base64, "base64") : entry.body });
     });
   }
   const page = await context.newPage();
@@ -47,7 +47,7 @@ async function shot(page, name) {
   await page.screenshot({ path: join(screenshots, `${name}.png`), fullPage: true });
 }
 
-test("onboarding offers presets and custom durations and starts a standalone timer once", { timeout: 25_000 }, async (t) => {
+test("onboarding shows a responsive guide with six locally bundled screenshots", { timeout: 25_000 }, async (t) => {
   const { page, origin } = await fixture(t);
   await page.addInitScript(() => {
     globalThis.welcomeChromeCalls = [];
@@ -60,56 +60,49 @@ test("onboarding offers presets and custom durations and starts a standalone tim
   });
   const response = await page.goto(`${origin}/?demo=onboarding`);
   assert.equal(response.status(), 200);
-  await page.getByRole("heading", { name: "Find your rhythm." }).waitFor();
-  await page.getByText("Onboarding demo", { exact: true }).waitFor();
-  assert.equal(await page.getByText("Successfully installed", { exact: true }).count(), 0);
-  assert.equal(await page.getByRole("checkbox").count(), 0);
-  await page.getByText("Pinning is optional. This demo can’t read your Chrome toolbar.").waitFor();
-  await page.getByText("The demo runs a timer in this tab. Other websites remain available.").waitFor();
-  const start = page.getByRole("button", { name: /Start my first focus session/ });
-  const focus = page.getByRole("spinbutton", { name: "Focus minutes" });
-  const rest = page.getByRole("spinbutton", { name: "Break minutes" });
-  assert.equal(await focus.inputValue(), "30");
-  assert.equal(await rest.inputValue(), "15");
+  await page.getByRole("heading", { name: "Welcome to Breaklock!" }).waitFor();
+  assert.equal(await page.getByText(/Your extension is ready/).count(), 0);
+  const headings = await page.getByRole("list", { name: "Quick Start Guide" }).getByRole("heading").allTextContents();
+  assert.deepEqual(headings, ["Pin Breaklock", "Open Breaklock", "Choose your rhythm", "Customize reminders", "Start your first session"]);
+  await page.getByRole("heading", { name: "During breaks, Breaklock helps you disconnect." }).waitFor();
+  const images = page.locator(".welcome-picture");
+  assert.equal(await images.count(), 6);
+  assert.equal(await images.evaluateAll(async (pictures) => {
+    await Promise.all(pictures.map((image) => image.decode()));
+    return pictures.every((image) => image.naturalWidth > 0 && image.alt && new URL(image.src).origin === location.origin);
+  }), true);
+  assert.equal(await page.locator(".welcome input, .welcome button, .welcome select, .welcome a").count(), 0);
   assert.equal(await page.evaluate(() => localStorage.getItem("breaklock")), null);
-  for (const [name, minutes, breakMinutes] of [["Quick Focus", "30", "10"], ["Balanced Focus", "45", "15"], ["Deep Work", "60", "30"]]) {
-    const preset = page.getByRole("button", { name: new RegExp(name) });
-    await preset.focus();
-    await preset.press("Enter");
-    assert.equal(await focus.inputValue(), minutes);
-    assert.equal(await rest.inputValue(), breakMinutes);
-    assert.equal(await preset.getAttribute("aria-pressed"), "true");
-  }
-  await page.getByRole("button", { name: /Balanced Focus/ }).click();
+  assert.deepEqual(await page.evaluate(() => globalThis.welcomeChromeCalls), []);
+  const layout = () => page.locator(".welcome-step").evaluateAll((cards) => cards.map((card) => card.getBoundingClientRect().top));
+  const desktop = await layout();
+  assert.deepEqual(desktop.slice(0, 3), Array(3).fill(desktop[0]));
+  assert.equal(desktop[3], desktop[4]);
+  assert.ok(desktop[3] > desktop[0]);
   await shot(page, "onboarding-demo-desktop");
+
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  const mobile = await layout();
+  assert.equal(new Set(mobile).size, 5);
+  assert.deepEqual(mobile, [...mobile].sort((a, b) => a - b));
   await shot(page, "onboarding-demo-mobile");
-  await focus.fill("181");
-  await start.click();
-  assert.equal(await page.evaluate(() => localStorage.getItem("breaklock")), null);
-  await focus.fill("20");
-  await rest.fill("7");
-  assert.match(await start.innerText(), /20 min/);
-  await start.click();
-  await page.getByText("Focus session", { exact: true }).waitFor();
-  await page.getByText("Extension not connected. Website blocking is not active.").waitFor();
-  const state = await page.evaluate(() => JSON.parse(localStorage.getItem("breaklock")));
-  assert.equal(state.phase, "work");
-  assert.equal(state.workMinutes, 20);
-  assert.equal(state.breakMinutes, 7);
-  assert.ok(state.endsAt - Date.now() > 19 * 60_000);
-  assert.deepEqual(await page.evaluate(() => globalThis.welcomeChromeCalls), []);
-  assert.equal(await start.count(), 0);
-  await shot(page, "onboarding-started-demo");
+  await page.setViewportSize({ width: 320, height: 680 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
 });
 
-test("skip opens the existing demo without creating a focus session", { timeout: 20_000 }, async (t) => {
+test("opening the onboarding preview preserves the existing standalone web timer", { timeout: 20_000 }, async (t) => {
   const { page, origin } = await fixture(t);
+  await page.goto(`${origin}/?demo=1`);
+  await page.getByRole("button", { name: "Start session", exact: true }).click();
+  await page.getByText("Focus session", { exact: true }).waitFor();
+  const before = await page.evaluate(() => localStorage.getItem("breaklock"));
+  assert.equal(JSON.parse(before).phase, "work");
   await page.goto(`${origin}/?demo=onboarding`);
-  await page.getByRole("button", { name: "I’ll start later" }).click();
-  await page.waitForURL((url) => ["1", '"1"'].includes(url.searchParams.get("demo")));
-  await page.getByRole("button", { name: "Start session", exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("breaklock"))?.enabled), undefined);
-  assert.equal(await page.getByRole("link", { name: "Statistics", exact: true }).isVisible(), true);
+  await page.getByRole("heading", { name: "Welcome to Breaklock!" }).waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem("breaklock")), before);
+  await page.goto(`${origin}/?demo=1`);
+  await page.getByText("Focus session", { exact: true }).waitFor();
+  const after = await page.evaluate(() => JSON.parse(localStorage.getItem("breaklock")));
+  assert.equal(after.endsAt, JSON.parse(before).endsAt);
 });

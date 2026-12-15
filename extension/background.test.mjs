@@ -197,37 +197,22 @@ test("onboarding only opens once on install and never on updates or startup", as
   assert.equal(state.setupAcknowledgedVersion, undefined);
 });
 
-test("welcome Start validates sender, setup version, and durations, then commits once", async (t) => {
+test("the welcome guide cannot start a session or acknowledge setup", async (t) => {
   const preset = { id: "saved", name: "Saved", workMinutes: 24, breakMinutes: 6 };
-  const { chrome, state, request, start } = workerFixture(t, {
+  const saved = {
     workMinutes: 31, breakMinutes: 14, allowHosts: ["allowed.example"], presets: [preset],
     reminderMode: "voice", setupAcknowledgedVersion: "1.3.24",
-  });
+  };
+  const { chrome, state, request, start } = workerFixture(t, saved);
   await start("1.4.0");
   const sender = { id: chrome.runtime.id, frameId: 0, url: chrome.runtime.getURL("welcome.html") };
   const command = { type: "welcome-start", durations: { workMinutes: 45, breakMinutes: 12 }, version: "1.4.0" };
   assert.equal((await request(command, true, { url: "https://breaklock-two.vercel.app" })).error, "rejected");
-  assert.equal((await request(command, false, { ...sender, url: "https://example.com/" })).error, "rejected");
-  assert.equal((await request(command, false, { ...sender, frameId: 1 })).error, "rejected");
-  assert.match((await request({ ...command, version: "1.3.24" }, false, sender)).error, /Confirm/);
-  assert.match((await request({ ...command, durations: { workMinutes: -1, breakMinutes: 12 } }, false, sender)).error, /durations/);
-  assert.equal(state.setupAcknowledgedVersion, "1.3.24");
+  assert.equal((await request(command, false, sender)).error, "rejected");
+  assert.equal((await request({ type: "enable" }, false, sender)).error, "rejected");
+  assert.equal((await request({ type: "acknowledge-setup", version: "1.4.0" }, false, sender)).error, "rejected");
   assert.equal((await request({ type: "get" })).phase, "off");
-
-  const [first, repeated] = await Promise.all([request(command, false, sender), request(command, false, sender)]);
-  assert.equal(first.phase, "work");
-  assert.match(repeated.error, /already started/);
-  assert.equal(first.endsAt, state.endsAt);
-  assert.equal(first.workMinutes, 45);
-  assert.equal(first.breakMinutes, 12);
-  assert.equal(first.setupRequiredVersion, null);
-  assert.equal(state.setupAcknowledgedVersion, "1.4.0");
-  assert.deepEqual(state.allowHosts, ["allowed.example"]);
-  assert.deepEqual(state.presets, [preset]);
-  assert.equal(state.reminderMode, "voice");
-  await request({ type: "disable", takeBreak: false });
-  assert.match((await request(command, false, sender)).error, /already started/);
-  assert.equal((await request({ type: "get" })).phase, "off");
+  for (const [key, value] of Object.entries(saved)) assert.deepEqual(state[key], value);
 });
 
 test("updating with no reminder preference schedules Voice and keeps all explicit mode choices", async (t) => {

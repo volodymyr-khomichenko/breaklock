@@ -19,7 +19,13 @@ import { demoPresetsKey, demoPresetChoiceKey, readDemoPresets } from "@/lib/demo
 import { CUSTOM_PRESET_ID, presetLabel, presetOptions, presetSelection, type PresetChoice } from "../../extension/presets.js";
 import navigationCss from "../../extension/navigation.css?inline";
 import { progressPercent, unlockLabel, type BreakSet } from "../../extension/break-sets.js";
-import { mountWelcome, welcomeMarkup } from "../../extension/welcome-view.js";
+import { welcomeMarkup } from "../../extension/welcome-view.js";
+import welcomePin from "../../extension/welcome-images/pin.webp?no-inline";
+import welcomeOpen from "../../extension/welcome-images/open.webp?no-inline";
+import welcomeRhythm from "../../extension/welcome-images/rhythm.webp?no-inline";
+import welcomeReminders from "../../extension/welcome-images/reminders.webp?no-inline";
+import welcomeStart from "../../extension/welcome-images/start.webp?no-inline";
+import welcomeBreak from "../../extension/welcome-images/break.webp?no-inline";
 import welcomeCss from "../../extension/welcome.css?inline";
 import popupCss from "../../extension/popup.css?inline";
 import sessionCss from "../session.css?inline";
@@ -107,44 +113,16 @@ function DownloadDashboard() {
 }
 
 function WelcomeDemo() {
-  const root = useRef<HTMLDivElement>(null);
-  const [started, setStarted] = useState(false);
-  const navigate = Route.useNavigate();
-  useEffect(() => {
-    if (!root.current || started) return;
-    return mountWelcome(root.current, {
-      async read() {
-        return catchUp(readDemoTimer(), Date.now());
-      },
-      async start({ durations }) {
-        await new Promise<void>((resolve, reject) => {
-          let accepted = false;
-          const controller = createDemoTimer(() => {
-            controller.close();
-            if (accepted) resolve();
-            else reject(new Error("A demo timer session is already active."));
-          }, () => undefined);
-          controller.change((current, now) => {
-            if (current.phase !== "off") return current;
-            accepted = true;
-            const configured = durations
-              ? setMinutes(setMinutes(current, "work", durations.workMinutes), "break", durations.breakMinutes)
-              : current;
-            return enable(configured, now);
-          });
-        });
-        setStarted(true);
-      },
-      later() {
-        void navigate({ search: { demo: "1" } });
-      },
-    });
-  }, [started, navigate]);
-  if (started) return <Timer companion={false} standalone />;
-  return <><style>{welcomeCss}</style><div ref={root} dangerouslySetInnerHTML={{ __html: welcomeMarkup(true) }} /></>;
+  const images = {
+    pin: welcomePin, open: welcomeOpen, rhythm: welcomeRhythm,
+    reminders: welcomeReminders, start: welcomeStart, break: welcomeBreak,
+  };
+  return <><style>{welcomeCss}</style><div dangerouslySetInnerHTML={{
+    __html: welcomeMarkup({ images, logo: "/brand/logo-mark.svg", preview: true }),
+  }} /></>;
 }
 
-function Timer({ companion, standalone = false }: { companion: boolean; standalone?: boolean }) {
+function Timer({ companion }: { companion: boolean }) {
   const [state, setState] = useState<PhaseState>(() => normalize(undefined));
   const [now, setNow] = useState(0);
   const [asking, setAsking] = useState(false);
@@ -187,7 +165,7 @@ function Timer({ companion, standalone = false }: { companion: boolean; standalo
   useEffect(() => {
     let gone = false;
     let checking = true;
-    const initial = standalone ? Promise.resolve(null) : sendToExtension({ type: "get" });
+    const initial = sendToExtension({ type: "get" });
     void initial.then((remote) => {
       checking = false;
       if (gone) return;
@@ -221,7 +199,7 @@ function Timer({ companion, standalone = false }: { companion: boolean; standalo
       if (linkedRef.current) setState((prev) => catchUp(prev, t));
     }, 250);
     const poll = window.setInterval(() => {
-      if (standalone || checking || startInFlight.current || extendInFlight.current) return;
+      if (checking || startInFlight.current || extendInFlight.current) return;
       checking = true;
       const actionBeforePoll = timerAction.current;
       void sendToExtension({ type: "get" }).then((remote) => {
@@ -248,7 +226,7 @@ function Timer({ companion, standalone = false }: { companion: boolean; standalo
       window.clearInterval(tick);
       window.clearInterval(poll);
     };
-  }, [companion, showRemote, standalone]);
+  }, [companion, showRemote]);
 
   useEffect(() => { setAsking(false); }, [state.phase]);
 

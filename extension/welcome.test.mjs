@@ -101,27 +101,22 @@ async function pinToolbar(profile, id) {
   await writeFile(file, JSON.stringify(preferences));
 }
 
-test("real MV3 first install, Skip, pin states, Start, and service worker restart", nativeOptions, async (t) => {
+test("real MV3 first install opens the static guide once and preserves the normal popup start", nativeOptions, async (t) => {
   const fixture = await profileFixture(t);
-  console.log("Launching Chrome with a fresh profile.");
   let worker = await fixture.launch();
-  const id = new URL(worker.url()).hostname;
   const first = await fixture.firstWelcome();
-  await first.getByText("Pinning is optional", { exact: true }).waitFor();
-  assert.equal(await first.evaluate(async () => (await chrome.action.getUserSettings()).isOnToolbar), false);
-  await first.getByRole("checkbox", { name: "I’ve saved and reloaded my tabs" }).waitFor();
-  assert.equal(await first.getByRole("button", { name: /Start my first focus session/ }).isDisabled(), true);
+  await first.getByRole("heading", { name: "Welcome to Breaklock!" }).waitFor();
+  await first.getByText(/Your extension is ready/).waitFor();
+  assert.equal(await first.getByRole("list", { name: "Quick Start Guide" }).getByRole("listitem").count(), 5);
+  const images = first.locator(".welcome-picture");
+  assert.equal(await images.count(), 6);
+  assert.equal(await images.evaluateAll(async (pictures) => {
+    await Promise.all(pictures.map((image) => image.decode()));
+    return pictures.every((image) => image.naturalWidth > 0 && new URL(image.src).hostname === location.hostname);
+  }), true);
+  assert.equal(await first.locator("input, button, select, a").count(), 0);
   assert.equal((await stateFrom(first)).phase, "off");
-  await first.bringToFront();
-  const skipped = first.waitForEvent("close");
-  try {
-    await first.getByRole("button", { name: "I’ll start later" }).press("Enter");
-  } catch (error) {
-    // The keyboard action can close Welcome before Playwright receives its reply.
-    if (!first.isClosed() || !String(error).includes("has been closed")) throw error;
-  }
-  await skipped;
-  console.log("Fresh installation opened one welcome tab, and Skip left the timer off.");
+  await first.close();
 
   let popup = await fixture.openPopup();
   await popup.getByRole("heading", { name: "One-time setup" }).waitFor();
@@ -130,7 +125,6 @@ test("real MV3 first install, Skip, pin states, Start, and service worker restar
   await popup.close();
   await fixture.close();
 
-  await pinToolbar(fixture.profile, id);
   worker = await fixture.launch();
   popup = await fixture.openPopup();
   const restarted = await stateFrom(popup);
@@ -138,55 +132,25 @@ test("real MV3 first install, Skip, pin states, Start, and service worker restar
   assert.equal(restarted.feedbackHidden, true);
   assert.deepEqual(fixture.welcomePages(), []);
 
-  const welcome = await fixture.context.newPage();
-  await welcome.goto(fixture.welcomeUrl);
-  await welcome.getByText("Pinned to your Chrome toolbar", { exact: true }).waitFor();
-  assert.equal(await welcome.evaluate(async () => (await chrome.action.getUserSettings()).isOnToolbar), true);
-  console.log("Chrome reported the pinned state after restarting with the same profile.");
-  const focus = welcome.getByRole("spinbutton", { name: "Focus minutes" });
-  const rest = welcome.getByRole("spinbutton", { name: "Break minutes" });
-  const start = welcome.getByRole("button", { name: /Start my first focus session/ });
-  const balanced = welcome.getByRole("button", { name: /Balanced Focus/ });
-  await balanced.focus();
-  await balanced.press("Enter");
-  assert.equal(await balanced.getAttribute("aria-pressed"), "true");
-  assert.equal(await focus.inputValue(), "45");
-  assert.equal(await rest.inputValue(), "15");
-  await focus.fill("24");
-  await rest.fill("6");
-  assert.match(await start.innerText(), /24 min/);
-  assert.equal(await start.isDisabled(), true);
-  // Use the foreground tab and real keyboard activation in the Xvfb profile.
-  await welcome.bringToFront();
-  const acknowledgement = welcome.getByRole("checkbox", { name: "I’ve saved and reloaded my tabs" });
-  assert.equal(await acknowledgement.isChecked(), false);
-  await acknowledgement.press("Space");
-  assert.equal(await acknowledgement.isChecked(), true);
-  assert.equal(await start.isEnabled(), true);
-  const before = Date.now();
-  const started = welcome.waitForEvent("close");
-  try {
-    await start.press("Enter");
-  } catch (error) {
-    if (!welcome.isClosed() || !String(error).includes("has been closed")) throw error;
-  }
-  await started;
+  await popup.bringToFront();
+  await popup.getByRole("button", { name: "I’ve saved and reloaded my tabs" }).press("Enter");
+  const presets = popup.getByRole("combobox", { name: "Focus presets" });
+  await presets.selectOption("balanced");
+  await popup.locator("#time").filter({ hasText: "45:00" }).waitFor();
+  await popup.locator("#toggle:enabled").waitFor();
+  await popup.getByRole("button", { name: "Start session", exact: true }).press("Enter");
   const active = await stateFrom(popup);
   assert.equal(active.phase, "work");
-  assert.equal(active.workMinutes, 24);
-  assert.equal(active.breakMinutes, 6);
+  assert.equal(active.workMinutes, 45);
+  assert.equal(active.breakMinutes, 15);
   assert.equal(active.setupRequiredVersion, null);
-  assert.ok(active.endsAt >= before + 24 * 60_000 && active.endsAt <= Date.now() + 24 * 60_000);
-  console.log("The acknowledged Start created one real focus session.");
+  assert.ok(active.endsAt - Date.now() > 44 * 60_000);
 
-  console.log("Stopping the service worker while no popup is polling it.");
   await popup.goto(new URL("icons/icon32.png", worker.url()).href);
   await stopWorker(fixture.context, popup, worker);
-  console.log("Chrome confirmed that the service worker stopped.");
   await popup.goto(fixture.popupUrl);
   assert.equal((await stateFrom(popup)).endsAt, active.endsAt);
   assert.deepEqual(fixture.welcomePages(), []);
-  console.log("The service worker resumed the existing timer without opening welcome.");
   await popup.close();
 });
 

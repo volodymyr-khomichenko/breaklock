@@ -1,5 +1,5 @@
 /* global chrome */
-import { catchUp, clampMinutes, disable, enable, extendFocus, normalize, setHosts, setMinutes } from "./cycle.js";
+import { catchUp, disable, enable, extendFocus, normalize, setHosts, setMinutes } from "./cycle.js";
 import { applyRotation, breakSetFor, breakSetNeedsPersist, snapshotSet } from "./break-sets.js";
 import { planLiveInjection, resumePlan, sessionPlan } from "./guard.js";
 import { APP_ORIGINS, APP_URL, isAppUrl } from "./link.js";
@@ -16,7 +16,6 @@ const installedVersion = chrome.runtime.getManifest().version;
 const setupKey = "setupAcknowledgedVersion";
 const welcomePage = "welcome.html";
 const welcomeOpenedKey = "welcomeOpened";
-const welcomeStartedKey = "welcomeStarted";
 
 let chain = Promise.resolve();
 let openingAppWindowId;
@@ -179,17 +178,13 @@ function notify(title, message) {
   });
 }
 
-async function commit(prev, next, { now = Date.now(), complete = false, reminderReceipt, welcomeStart = false, presetChoice } = {}) {
+async function commit(prev, next, { now = Date.now(), complete = false, reminderReceipt, presetChoice } = {}) {
   const breakRotation = applyRotation(prev.breakRotation, next);
   const { setupRequiredVersion, feedbackHidden, ...timer } = next;
   const reviewRotation = rotateReview(prev.reviewRotation, next);
   const stored = { ...timer, breakRotation, breakSet: snapshotSet(breakRotation.setId), reviewRotation, reviewMessage: reviewMessage(reviewRotation) };
   if (reminderReceipt) stored.reminderReceipt = reminderReceipt;
   if (presetChoice) stored.presetChoice = presetChoice;
-  if (welcomeStart) {
-    stored[setupKey] = installedVersion;
-    stored[welcomeStartedKey] = true;
-  }
   let recorded;
   await bestEffort(async () => { recorded = await statisticsUpdate(prev, next, now, { complete }); });
   try {
@@ -353,28 +348,8 @@ function onCommand(message, sender, sendResponse, external = false) {
       await chrome.storage.local.set({ feedbackHidden: message.hidden });
       return sendResponse({ feedbackHidden: message.hidden });
     }
-    if (message?.type === "welcome-start") {
-      if (external || sender.id !== chrome.runtime.id || sender.frameId !== 0 ||
-          sender.url !== chrome.runtime.getURL(welcomePage)) return sendResponse({ error: "rejected" });
-      const current = await sync();
-      const alreadyStarted = await chrome.storage.local.get([welcomeStartedKey]);
-      if (current.phase !== "off" || alreadyStarted[welcomeStartedKey]) {
-        return sendResponse({ error: "The first focus session has already started." });
-      }
-      if (current.setupRequiredVersion && message.version !== current.setupRequiredVersion) {
-        return sendResponse({ error: "Confirm you’ve saved your work and reloaded your tabs before starting." });
-      }
-      let configured = current;
-      if (message.durations !== undefined) {
-        const { workMinutes, breakMinutes } = message.durations ?? {};
-        if (workMinutes !== clampMinutes("work", workMinutes) || breakMinutes !== clampMinutes("break", breakMinutes)) {
-          return sendResponse({ error: "Enter valid focus and break durations." });
-        }
-        configured = setMinutes(setMinutes(current, "work", workMinutes), "break", breakMinutes);
-      }
-      const now = Date.now();
-      const next = enable({ ...configured, setupRequiredVersion: null }, now);
-      return sendResponse(await commit(current, next, { now, welcomeStart: true }));
+    if (!external && sender.url?.split(/[?#]/)[0] === chrome.runtime.getURL(welcomePage) && message?.type !== "get") {
+      return sendResponse({ error: "rejected" });
     }
     const popup = !external && sender.id === chrome.runtime.id && sender.url === chrome.runtime.getURL("popup.html");
     const settingsPage = !external && sender.id === chrome.runtime.id && sender.frameId === 0 &&
