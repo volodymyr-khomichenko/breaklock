@@ -282,7 +282,9 @@ test("popup footer links open separate tabs and dismissing removes only the bann
     ["Contact the author", "https://khomichenko.com/contact-me/"],
   ];
   for (const url of new Set(targets.map(([, url]) => url))) {
-    await page.context().route(url, (route) => route.fulfill({ body: "<title>Destination</title>", contentType: "text/html" }));
+    if (new URL(url).hostname === "khomichenko.com") {
+      await page.context().route(url, (route) => route.fulfill({ body: "<title>Destination</title>", contentType: "text/html" }));
+    }
   }
   await loadPopup(page);
   const banner = page.locator(".popup-whats-new");
@@ -295,7 +297,9 @@ test("popup footer links open separate tabs and dismissing removes only the bann
     assert.equal(await link.getAttribute("target"), "_blank");
     assert.equal(await link.getAttribute("rel"), "noopener");
     if (!name.endsWith("?")) assert.equal(await link.getAttribute("title"), name);
-    if (url.startsWith("https://chromewebstore.google.com/") && process.env.BREAKLOCK_REAL_DEMO_REVIEW !== "1") {
+    const expected = new URL(url);
+    const store = expected.hostname === "chromewebstore.google.com";
+    if (store && process.env.BREAKLOCK_REAL_DEMO_REVIEW !== "1") {
       // Managed local Chromium blocks Store navigation. CI exercises the new tab.
       await link.evaluate((node) => node.addEventListener("click", (event) => {
         event.preventDefault();
@@ -306,10 +310,19 @@ test("popup footer links open separate tabs and dismissing removes only the bann
       continue;
     }
     const [tab] = await Promise.all([
-      page.context().waitForEvent("page", { timeout: 6_000 }),
-      link.press("Enter"),
+      page.context().waitForEvent("page", { timeout: 8_000 }),
+      store ? link.click() : link.press("Enter"),
     ]);
-    await tab.waitForURL(url);
+    if (store) {
+      // The Store can insert the product slug before the item's ID.
+      const item = expected.pathname.split("/").at(-2);
+      await tab.waitForURL((target) => target.origin === expected.origin &&
+        /^\/detail\/(?:[^/]+\/)?[a-p]{32}\/reviews$/.test(target.pathname) &&
+        target.pathname.split("/").at(-2) === item, { waitUntil: "domcontentloaded" });
+      await tab.waitForFunction(() => /Breaklock/i.test(document.title));
+    } else {
+      await tab.waitForURL(url);
+    }
     assert.equal(await tab.evaluate(() => window.opener), null);
     await tab.close();
   }
