@@ -37,8 +37,7 @@ jobs:
         run: |
           for image in "$RUNNER_TEMP"/quick-start/*.png; do
             name="$(basename "$image" .png)"
-            convert "$image" -resize '850x640>' -quality 86 "/tmp/$name.webp"
-            base64 -w 2000 "/tmp/$name.webp" | sed "s/^/SHOT $name /"
+            base64 -w 2000 "$image" | sed "s/^/SHOT $name /"
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
