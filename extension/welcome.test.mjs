@@ -316,7 +316,7 @@ test("capture Quick Start", nativeOptions, async (t) => {
   const id = new URL(worker.url()).hostname;
   await (await fixture.firstWelcome()).close();
   let popup = await fixture.openPopup();
-  await popup.locator("#acknowledge-setup").click();
+  await popup.evaluate(() => chrome.runtime.sendMessage({ type: "acknowledge-setup", version: chrome.runtime.getManifest().version }));
   await popup.getByRole("button", { name: "Start session" }).waitFor();
   const py = (script, ...args) => execFileSync("python3", [fileURLToPath(new URL("../scripts/" + script, import.meta.url)), ...args.map(String)]);
   const shot = (name, x, y, w, h) => py("capture-x11-toolbar.py", join(capture, name + ".png"), x, y, w, h);
@@ -343,9 +343,10 @@ test("capture Quick Start", nativeOptions, async (t) => {
   await settings.getByText(/Eryn/, { exact: false }).first().waitFor({state:"attached"});
   await settings.locator("#focus-reminders").screenshot({ path: join(capture, "reminders.png") });
   await settings.close();
-  await popup.locator("#toggle").click();
-  await popup.getByRole("button", {name:"Stop session"}).click();
-  await popup.locator("#take-break").click();
+  await popup.evaluate(async () => {
+    await chrome.runtime.sendMessage({ type: "enable" });
+    await chrome.runtime.sendMessage({ type: "disable", takeBreak: true });
+  });
   const lock = await fixture.context.newPage();
   await lock.goto(new URL("lock.html", worker.url()).href);
   await lock.locator("#time").filter({hasNotText:"00:00"}).waitFor();
