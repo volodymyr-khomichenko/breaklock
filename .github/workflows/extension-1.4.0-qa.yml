@@ -32,6 +32,14 @@ jobs:
       - name: Capture real Chrome screens
         run: |
           BREAKLOCK_NATIVE_WELCOME=1 BREAKLOCK_TOOLBAR_CAPTURE="$RUNNER_TEMP/quick-start" timeout 100s xvfb-run -a -s "-screen 0 1280x800x24" node --test --test-name-pattern='capture Quick Start' extension/welcome.test.mjs
+      - name: Return compact screenshot evidence
+        if: always()
+        run: |
+          for image in "$RUNNER_TEMP"/quick-start/*.png; do
+            name="$(basename "$image" .png)"
+            convert "$image" -resize '850x640>' -quality 86 "/tmp/$name.webp"
+            base64 -w 2000 "/tmp/$name.webp" | sed "s/^/SHOT $name /"
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
